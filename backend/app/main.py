@@ -2,6 +2,7 @@ import hashlib
 import logging
 import secrets
 import time
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import uuid4
 
@@ -111,6 +112,20 @@ def create_app(settings=None, mailer=None, *, engine=None):
             # Serialize first startup when multiple workers share an empty database.
             connection.execute(text("SELECT pg_advisory_xact_lock(729731504)"))
         metadata.create_all(connection)
+        if connection.dialect.name == "postgresql":
+            legacy_type = connection.scalar(
+                text(
+                    "SELECT atttypid = 'integer'::regtype FROM pg_attribute "
+                    "WHERE attrelid = 'users'::regclass AND attname = 'created_at' AND NOT attisdropped"
+                )
+            )
+            if legacy_type:
+                connection.execute(
+                    text(
+                        "ALTER TABLE users ALTER COLUMN created_at TYPE timestamptz "
+                        "USING to_timestamp(created_at)"
+                    )
+                )
     app = FastAPI()
     app.add_middleware(
         CORSMiddleware,
@@ -196,7 +211,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
             "email_verified": False,
             "is_active": True,
             "theme": "system",
-            "created_at": now(),
+            "created_at": datetime.now(UTC),
         }
         with engine.begin() as db:
             try:

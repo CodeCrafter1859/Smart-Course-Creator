@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Table
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Table
 
 from app.db.base import Base
 
@@ -12,7 +12,7 @@ users = Table(
     Column("email_verified", Boolean, nullable=False),
     Column("is_active", Boolean, nullable=False),
     Column("theme", String, nullable=False),
-    Column("created_at", Integer, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
 )
 sessions = Table(
     "auth_sessions",

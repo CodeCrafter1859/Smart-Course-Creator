@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 
 from app.auth.mailer import AuthMailer
+from app.auth.schema import users
 from app.core.config import Settings
 from app.main import create_app
 
@@ -289,3 +291,14 @@ def test_password_change_revokes_other_sessions(tmp_path):
         ).status_code
         == 401
     )
+
+
+def test_signup_stores_creation_timestamp(tmp_path):
+    client, mailer = make_client(tmp_path)
+    before = datetime.now(UTC)
+    assert signup(client, mailer).status_code == 202
+    with create_engine(f"sqlite:///{tmp_path / 'auth.db'}").connect() as db:
+        created = db.scalar(select(users.c.created_at))
+    assert isinstance(created, datetime)
+    # SQLite returns the UTC value without its timezone marker.
+    assert before <= created.replace(tzinfo=UTC) <= datetime.now(UTC)
