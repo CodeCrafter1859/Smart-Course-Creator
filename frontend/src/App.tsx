@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 
+import { SignupPage } from './SignupPage'
 
 const base = (import.meta.env.VITE_API_ORIGIN || 'http://localhost:8000') + '/api/v1/auth'
 const screens = {
@@ -82,10 +83,14 @@ export default function App() {
     finally { setBusy(false) }
   }
 
+  if (!session && screen === 'signup') {
+    return <SignupPage onSubmit={submit} onSignIn={() => navigate('login')} busy={busy} message={message} />
+  }
+
   return <main><h1>{session && screen !== 'change' ? 'Your account' : screens[screen]}</h1>
     {session && <p>{session.user.email}</p>}
     {(!session || screen === 'change') && <form key={screen} onSubmit={submit}>
-      {['login','signup','forgot','resend'].includes(screen) && <label>Email <input name="email" type="email" required autoComplete="email" /></label>}
+      {['login','forgot','resend'].includes(screen) && <label>Email <input name="email" type="email" required autoComplete="email" /></label>}
       {['login','signup','change'].includes(screen) && <label>{screen === 'change' ? 'Current password' : 'Password'}
         <input type="password" name={screen === 'change' ? 'current_password' : 'password'} required
           minLength={screen === 'signup' ? 12 : 1} maxLength={256} autoComplete={screen === 'signup' ? 'new-password' : 'current-password'} /></label>}
