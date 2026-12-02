@@ -2,7 +2,6 @@ import hashlib
 import logging
 import secrets
 import time
-from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
@@ -26,8 +25,7 @@ from limits import RateLimitItemPerDay, RateLimitItemPerMinute
 from limits.storage import MemoryStorage
 from limits.strategies import MovingWindowRateLimiter
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import create_engine, delete, insert, select, update
-from sqlalchemy.engine import make_url
+from sqlalchemy import create_engine, delete, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.mailer import AuthMailer
@@ -36,7 +34,7 @@ from app.core.config import Settings
 
 passwords = PasswordHasher()
 dummy_hash = passwords.hash(secrets.token_urlsafe())
-Password = Annotated[str, Field(min_length=12, max_length=256)]
+Password = Annotated[str, Field(min_length=8, max_length=256)]
 Token = Annotated[str, Field(min_length=1, max_length=256)]
 prefix = "/api/v1/auth"
 cookie_path = prefix
@@ -103,15 +101,16 @@ def profile(user):
     return {key: user[key] for key in ("id", "email", "email_verified", "theme")}
 
 
-def create_app(settings=None, mailer=None):
+def create_app(settings=None, mailer=None, *, engine=None):
     config = settings or Settings()
     mail = mailer or AuthMailer(config)
-    url = make_url(config.database_url)
-    if url.get_backend_name() == "sqlite" and url.database:
-        Path(url.database).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(url, hide_parameters=True)
-    if url.get_backend_name() == "sqlite":
-        metadata.create_all(engine)
+    if engine is None:
+        engine = create_engine(config.postgres_url, hide_parameters=True)
+    with engine.begin() as connection:
+        if connection.dialect.name == "postgresql":
+            # Serialize first startup when multiple workers share an empty database.
+            connection.execute(text("SELECT pg_advisory_xact_lock(729731504)"))
+        metadata.create_all(connection)
     app = FastAPI()
     app.add_middleware(
         CORSMiddleware,

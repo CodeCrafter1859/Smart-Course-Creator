@@ -4,6 +4,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
 
 from app.auth.mailer import AuthMailer
 from app.core.config import Settings
@@ -25,7 +26,10 @@ class RecordingMailer(AuthMailer):
 def make_client(tmp_path, *, token_ttl: int = 3600):
     mailer = RecordingMailer()
     settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'auth.db'}",
+        db_host="localhost",
+        db_user="test",
+        db_password="test",
+        db_name="test",
         jwt_secret="test-signing-secret-that-is-at-least-32-bytes-long",
         frontend_origin="http://localhost:5173",
         auth_token_ttl_seconds=token_ttl,
@@ -37,7 +41,9 @@ def make_client(tmp_path, *, token_ttl: int = 3600):
         smtp_port=587,
         smtp_use_tls=True,
     )
-    app = create_app(settings=settings, mailer=mailer)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(f"sqlite:///{tmp_path / 'auth.db'}")
+    app = create_app(settings=settings, mailer=mailer, engine=engine)
     return TestClient(app), mailer
 
 
