@@ -11,19 +11,28 @@ let session: Session | undefined
 let refreshing: Promise<Session> | undefined
 const cookieLock = 'course-session-refresh'
 
+// HTTP LAN origins lack Web Locks. Still serialize cookie changes within the tab.
+let pending: Promise<void> = Promise.resolve()
+function withCookieLock<T>(operation: () => Promise<T>): Promise<T> {
+  if (navigator.locks) return navigator.locks.request(cookieLock, operation)
+  const result = pending.then(operation)
+  pending = result.then(() => {}, () => {})
+  return result
+}
+
 export function submitAuth(action: keyof typeof endpoints, fields: Fields) {
   return request<{ message: string }>(endpoints[action], 'POST', fields)
 }
 
 export async function login(fields: Fields) {
-  return navigator.locks.request(cookieLock, async () => {
+  return withCookieLock(async () => {
     session = await request<Session>('login', 'POST', fields)
     return session.user
   })
 }
 
 function refresh() {
-  refreshing ??= navigator.locks.request(cookieLock, async () => {
+  refreshing ??= withCookieLock(async () => {
     try {
       session = await request<Session>('refresh', 'POST', {})
       return session
@@ -56,7 +65,7 @@ export function changePassword(fields: Fields) {
 }
 
 export function signOut() {
-  return navigator.locks.request(cookieLock, async () => {
+  return withCookieLock(async () => {
     await request<void>('logout', 'POST', {})
     session = undefined
   })

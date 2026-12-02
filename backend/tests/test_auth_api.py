@@ -302,3 +302,25 @@ def test_signup_stores_creation_timestamp(tmp_path):
     assert isinstance(created, datetime)
     # SQLite returns the UTC value without its timezone marker.
     assert before <= created.replace(tzinfo=UTC) <= datetime.now(UTC)
+
+
+def test_lan_signin_accepts_only_the_configured_origin(tmp_path, monkeypatch):
+    lan = "http://192.168.0.167:5173"
+    monkeypatch.setenv("FRONTEND_LAN_ORIGIN", lan)
+    client, mailer = make_client(tmp_path)
+    signup(client, mailer)
+    verify(client, mailer)
+    credentials = {"email": "learner@example.com", "password": "Correct-Horse-42!"}
+    response = client.post(
+        "/api/v1/auth/login", json=credentials, headers={"Origin": lan}
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == lan
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json=credentials,
+            headers={"Origin": "http://192.168.0.168:5173"},
+        ).status_code
+        == 403
+    )

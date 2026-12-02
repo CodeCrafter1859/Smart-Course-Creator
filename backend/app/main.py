@@ -127,9 +127,12 @@ def create_app(settings=None, mailer=None, *, engine=None):
                     )
                 )
     app = FastAPI()
+    allowed_origins = [config.frontend_origin]
+    if config.frontend_lan_origin and not config.refresh_cookie_secure:
+        allowed_origins.append(config.frontend_lan_origin.rstrip("/"))
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[config.frontend_origin],
+        allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],
@@ -142,7 +145,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
     @app.middleware("http")
     async def protect_browser_requests(request: Request, call_next):
         origin = request.headers.get("origin")
-        if request.method == "POST" and origin and origin != config.frontend_origin:
+        if request.method == "POST" and origin and origin not in allowed_origins:
             return JSONResponse({"detail": "Invalid origin"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -167,7 +170,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 "Authentication email delivery unavailable"
             )
 
-    def send_link(db, user, purpose, background):
+    def send_link(db, user, purpose, background, request):
         raw = secrets.token_urlsafe(32)
         verifying = purpose == "verify-email"
         minutes = (
@@ -184,11 +187,12 @@ def create_app(settings=None, mailer=None, *, engine=None):
             )
         )
         send = mail.send_verification if verifying else mail.send_password_reset
+        origin = request.headers.get("origin") or config.frontend_origin
         background.add_task(
             deliver,
             send,
             user["email"],
-            f"{config.frontend_origin}/{purpose}?token={raw}",
+            f"{origin}/{purpose}?token={raw}",
         )
 
     def consume(db, raw, purpose):
@@ -218,7 +222,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 db.execute(insert(users).values(**user))
             except IntegrityError:
                 raise HTTPException(409, "Email already registered") from None
-            send_link(db, user, "verify-email", background)
+            send_link(db, user, "verify-email", background, request)
         return {"message": "Check your email to verify your account"}
 
     @app.post(prefix + "/verification/resend", status_code=202, response_model=Message)
@@ -239,7 +243,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 .first()
             )
             if user:
-                send_link(db, user, "verify-email", background)
+                send_link(db, user, "verify-email", background, request)
         return {"message": "If your account needs verification, check your email"}
 
     @app.post(prefix + "/verify-email", response_model=Message)
@@ -416,7 +420,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 .first()
             )
             if user:
-                send_link(db, user, "reset-password", background)
+                send_link(db, user, "reset-password", background, request)
         return {"message": "If your account is eligible, check your email"}
 
     def replace_password(db, uid, password):

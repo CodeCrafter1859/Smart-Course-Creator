@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     email_verification_ttl_minutes: int = Field(default=1440, ge=1, le=10080)
     password_reset_ttl_minutes: int = Field(default=60, ge=1, le=1440)
     frontend_origin: str = "http://localhost:5173"
+    frontend_lan_origin: str | None = None
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str = ""

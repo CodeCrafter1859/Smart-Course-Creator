@@ -1,6 +1,11 @@
 const origin = import.meta.env.VITE_API_ORIGIN
 if (!origin) throw new Error('Set VITE_API_ORIGIN in backend/.env')
 const base = new URL('/api/v1/auth/', origin)
+// A phone reaching the dev server over Wi-Fi must use the PC's host for the API.
+if (import.meta.env.DEV && typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) {
+  base.hostname = window.location.hostname
+}
 
 export class ApiError extends Error {
   readonly status: number

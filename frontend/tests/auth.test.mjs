@@ -38,3 +38,24 @@ test('concurrent protected requests share a refresh and retry each request only 
   assert.equal(refreshes, 3)
   assert.equal(reads, 6)
 })
+
+test('HTTP LAN sign-in targets the PC and works without Web Locks', async t => {
+  const vite = await createServer({
+    define: { 'import.meta.env.VITE_API_ORIGIN': JSON.stringify('http://localhost:8000') },
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+  })
+  t.after(() => vite.close())
+  t.mock.getter(globalThis, 'navigator', () => ({}))
+  const original = globalThis.window
+  globalThis.window = { location: new URL('http://192.168.0.167:5173') }
+  t.after(() => { if (original === undefined) delete globalThis.window; else globalThis.window = original })
+  const auth = await vite.ssrLoadModule('/src/common/api/auth.ts')
+  const user = { id: 'sample' }
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, 'http://192.168.0.167:8000/api/v1/auth/login')
+    assert.equal(options.credentials, 'include')
+    return Response.json({ user, access_token: 'test' })
+  })
+  assert.deepEqual(await auth.login({ email: 'sample@example.com', password: 'test' }), user)
+})
