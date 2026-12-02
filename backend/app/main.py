@@ -1,0 +1,445 @@
+import hashlib
+import logging
+import secrets
+import time
+from pathlib import Path
+from typing import Annotated
+from uuid import uuid4
+
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from fastapi import (
+    BackgroundTasks,
+    Cookie,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+)
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from limits import RateLimitItemPerDay, RateLimitItemPerMinute
+from limits.storage import MemoryStorage
+from limits.strategies import MovingWindowRateLimiter
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import create_engine, delete, insert, select, update
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
+
+from app.auth.mailer import AuthMailer
+from app.auth.schema import metadata, sessions, tokens, users
+from app.core.config import Settings
+
+passwords = PasswordHasher()
+dummy_hash = passwords.hash(secrets.token_urlsafe())
+Password = Annotated[str, Field(min_length=12, max_length=256)]
+Token = Annotated[str, Field(min_length=1, max_length=256)]
+prefix = "/api/v1/auth"
+cookie_path = prefix
+
+
+class Email(BaseModel):
+    email: EmailStr
+
+
+class SignIn(Email):
+    password: Token
+
+
+class SignUp(Email):
+    password: Password
+
+
+class Confirmation(BaseModel):
+    token: Token
+
+
+class Reset(Confirmation):
+    new_password: Password
+
+
+class Change(BaseModel):
+    current_password: Token
+    new_password: Password
+
+
+class Profile(BaseModel):
+    id: str
+    email: EmailStr
+    email_verified: bool
+    theme: str
+
+
+class SessionResponse(BaseModel):
+    user: Profile
+    access_token: str
+    token_type: str = "bearer"
+
+
+class Message(BaseModel):
+    message: str
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def now():
+    return int(time.time())
+
+
+def matches(encoded, password):
+    try:
+        return passwords.verify(encoded, password)
+    except VerifyMismatchError:
+        return False
+
+
+def profile(user):
+    return {key: user[key] for key in ("id", "email", "email_verified", "theme")}
+
+
+def create_app(settings=None, mailer=None):
+    config = settings or Settings()
+    mail = mailer or AuthMailer(config)
+    url = make_url(config.database_url)
+    if url.get_backend_name() == "sqlite" and url.database:
+        Path(url.database).parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(url, hide_parameters=True)
+    if url.get_backend_name() == "sqlite":
+        metadata.create_all(engine)
+    app = FastAPI()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[config.frontend_origin],
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request, exc):
+        return JSONResponse({"detail": "Invalid input"}, status_code=422)
+
+    @app.middleware("http")
+    async def protect_browser_requests(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if request.method == "POST" and origin and origin != config.frontend_origin:
+            return JSONResponse({"detail": "Invalid origin"}, status_code=403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    limiter = MovingWindowRateLimiter(MemoryStorage())
+
+    def limit_request(request, email):
+        path = request.url.path
+        if not limiter.hit(
+            RateLimitItemPerMinute(30), path, request.client.host
+        ) or not limiter.hit(RateLimitItemPerMinute(5), path, digest(email.lower())):
+            raise HTTPException(429, "Too many attempts. Try again later.")
+
+    def deliver(send, email, url):
+        try:
+            if not limiter.hit(RateLimitItemPerDay(config.smtp_daily_limit), "email"):
+                raise OSError("Daily mail limit reached")
+            send(email, url)
+        except OSError:
+            logging.getLogger(__name__).warning(
+                "Authentication email delivery unavailable"
+            )
+
+    def send_link(db, user, purpose, background):
+        raw = secrets.token_urlsafe(32)
+        verifying = purpose == "verify-email"
+        minutes = (
+            config.email_verification_ttl_minutes
+            if verifying
+            else config.password_reset_ttl_minutes
+        )
+        db.execute(
+            insert(tokens).values(
+                digest=digest(raw),
+                user_id=user["id"],
+                purpose=purpose,
+                expiry=now() + minutes * 60,
+            )
+        )
+        send = mail.send_verification if verifying else mail.send_password_reset
+        background.add_task(
+            deliver,
+            send,
+            user["email"],
+            f"{config.frontend_origin}/{purpose}?token={raw}",
+        )
+
+    def consume(db, raw, purpose):
+        condition = (tokens.c.digest == digest(raw)) & (tokens.c.purpose == purpose)
+        uid = db.scalar(select(tokens.c.user_id).where(condition))
+        db.execute(select(users.c.id).where(users.c.id == uid).with_for_update())
+        if not db.execute(
+            delete(tokens).where(condition, tokens.c.expiry > now())
+        ).rowcount:
+            raise HTTPException(400, "Invalid or expired link")
+        return uid
+
+    @app.post(prefix + "/signup", status_code=202, response_model=Message)
+    def signup(body: SignUp, request: Request, background: BackgroundTasks):
+        limit_request(request, body.email)
+        user = {
+            "id": str(uuid4()),
+            "email": body.email.lower(),
+            "password_hash": passwords.hash(body.password),
+            "email_verified": False,
+            "is_active": True,
+            "theme": "system",
+            "created_at": now(),
+        }
+        with engine.begin() as db:
+            try:
+                db.execute(insert(users).values(**user))
+            except IntegrityError:
+                raise HTTPException(409, "Email already registered") from None
+            send_link(db, user, "verify-email", background)
+        return {"message": "Check your email to verify your account"}
+
+    @app.post(prefix + "/verification/resend", status_code=202, response_model=Message)
+    def resend(body: Email, request: Request, background: BackgroundTasks):
+        limit_request(request, body.email)
+        with engine.begin() as db:
+            user = (
+                db.execute(
+                    select(users)
+                    .where(
+                        users.c.email == body.email.lower(),
+                        ~users.c.email_verified,
+                        users.c.is_active,
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .first()
+            )
+            if user:
+                send_link(db, user, "verify-email", background)
+        return {"message": "If your account needs verification, check your email"}
+
+    @app.post(prefix + "/verify-email", response_model=Message)
+    def verify(body: Confirmation):
+        with engine.begin() as db:
+            uid = consume(db, body.token, "verify-email")
+            db.execute(
+                update(users).where(users.c.id == uid).values(email_verified=True)
+            )
+        return {"message": "Email verified"}
+
+    def issue(db, response, user, family, expiry):
+        raw = "r1." + secrets.token_urlsafe(48)
+        db.execute(
+            insert(sessions).values(
+                refresh_token_hash=digest(raw),
+                user_id=user["id"],
+                family=family,
+                expiry=expiry,
+                revoked=False,
+            )
+        )
+        response.set_cookie(
+            "refresh_token",
+            raw,
+            max_age=expiry - now(),
+            httponly=True,
+            secure=config.refresh_cookie_secure,
+            samesite="strict",
+            path=cookie_path,
+        )
+        issued = now()
+        access = jwt.encode(
+            {
+                "sub": user["id"],
+                "iat": issued,
+                "exp": issued + config.access_token_ttl_minutes * 60,
+                "jti": family + "." + str(uuid4()),
+            },
+            config.jwt_secret,
+            algorithm="HS256",
+        )
+        return {"access_token": access, "user": profile(user)}
+
+    @app.post(prefix + "/login", response_model=SessionResponse)
+    def login(body: SignIn, response: Response, request: Request):
+        limit_request(request, body.email)
+        with engine.begin() as db:
+            user = (
+                db.execute(
+                    select(users)
+                    .where(users.c.email == body.email.lower())
+                    .with_for_update()
+                )
+                .mappings()
+                .first()
+            )
+            if (
+                not matches(
+                    user["password_hash"] if user else dummy_hash, body.password
+                )
+                or not user
+                or not user["is_active"]
+            ):
+                raise HTTPException(401, "Invalid credentials")
+            if not user["email_verified"]:
+                raise HTTPException(403, "Verify your email first")
+            return issue(
+                db,
+                response,
+                user,
+                str(uuid4()),
+                now() + config.refresh_token_ttl_days * 86400,
+            )
+
+    def revoke(db, condition):
+        db.execute(update(sessions).where(condition).values(revoked=True))
+
+    def locked_session(db, raw):
+        condition = sessions.c.refresh_token_hash == digest(raw or "")
+        uid = db.scalar(select(sessions.c.user_id).where(condition))
+        user = (
+            db.execute(select(users).where(users.c.id == uid).with_for_update())
+            .mappings()
+            .first()
+        )
+        session = db.execute(select(sessions).where(condition)).mappings().first()
+        return user, session
+
+    @app.post(prefix + "/refresh", response_model=SessionResponse)
+    def refresh(response: Response, refresh_token: str | None = Cookie(None)):
+        with engine.begin() as db:
+            user, session = locked_session(db, refresh_token)
+            if session:
+                revoke(db, sessions.c.family == session["family"])
+                if (
+                    not session["revoked"]
+                    and session["expiry"] > now()
+                    and user["is_active"]
+                ):
+                    return issue(
+                        db, response, user, session["family"], session["expiry"]
+                    )
+        raise HTTPException(401, "Session expired")
+
+    @app.post(prefix + "/logout", status_code=204)
+    def logout(response: Response, refresh_token: str | None = Cookie(None)):
+        with engine.begin() as db:
+            _, session = locked_session(db, refresh_token)
+            if session:
+                revoke(db, sessions.c.family == session["family"])
+        response.delete_cookie(
+            "refresh_token",
+            path=cookie_path,
+            secure=config.refresh_cookie_secure,
+            httponly=True,
+            samesite="strict",
+        )
+
+    def identity(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
+        ],
+    ):
+        try:
+            claims = jwt.decode(
+                credentials.credentials if credentials else "",
+                config.jwt_secret,
+                algorithms=["HS256"],
+                options={"require": ["exp", "iat", "sub", "jti"]},
+            )
+        except jwt.InvalidTokenError:
+            raise HTTPException(401, "Invalid access token") from None
+        family = claims["jti"].split(".")[0]
+        with engine.connect() as db:
+            user = (
+                db.execute(
+                    select(users)
+                    .join(sessions)
+                    .where(
+                        users.c.id == claims["sub"],
+                        users.c.is_active,
+                        sessions.c.family == family,
+                        ~sessions.c.revoked,
+                        sessions.c.expiry > now(),
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        if not user:
+            raise HTTPException(401, "Session expired")
+        return user, family
+
+    @app.get(prefix + "/me", response_model=Profile)
+    def me(account: Annotated[tuple, Depends(identity)]):
+        return profile(account[0])
+
+    @app.post(prefix + "/password/forgot", status_code=202, response_model=Message)
+    def forgot(body: Email, request: Request, background: BackgroundTasks):
+        limit_request(request, body.email)
+        with engine.begin() as db:
+            user = (
+                db.execute(
+                    select(users)
+                    .where(
+                        users.c.email == body.email.lower(),
+                        users.c.email_verified,
+                        users.c.is_active,
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .first()
+            )
+            if user:
+                send_link(db, user, "reset-password", background)
+        return {"message": "If your account is eligible, check your email"}
+
+    def replace_password(db, uid, password):
+        db.execute(
+            update(users)
+            .where(users.c.id == uid)
+            .values(password_hash=passwords.hash(password))
+        )
+        db.execute(
+            delete(tokens).where(
+                tokens.c.user_id == uid, tokens.c.purpose == "reset-password"
+            )
+        )
+
+    @app.post(prefix + "/password/reset", response_model=Message)
+    def reset(body: Reset):
+        with engine.begin() as db:
+            uid = consume(db, body.token, "reset-password")
+            replace_password(db, uid, body.new_password)
+            revoke(db, sessions.c.user_id == uid)
+        return {"message": "Password updated"}
+
+    @app.post(prefix + "/password/change", response_model=Message)
+    def change(body: Change, account: Annotated[tuple, Depends(identity)]):
+        user, family = account
+        with engine.begin() as db:
+            encoded = db.scalar(
+                select(users.c.password_hash)
+                .where(users.c.id == user["id"])
+                .with_for_update()
+            )
+            if not matches(encoded, body.current_password):
+                raise HTTPException(403, "Incorrect current password")
+            replace_password(db, user["id"], body.new_password)
+            revoke(
+                db, (sessions.c.user_id == user["id"]) & (sessions.c.family != family)
+            )
+        return {"message": "Password updated"}
+
+    return app
