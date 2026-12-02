@@ -57,15 +57,13 @@ export function SigninPage({ submit, onSignup, onForgot, onResend, busy, message
           </div>
         </div>
         <div className="mt-3">
-          <div className="flex items-baseline justify-between">
-            <label htmlFor="password" className={labelClass}>Password</label>
-            <button type="button" disabled={busy} onClick={onForgot} className="text-[10px] font-semibold text-[#545383] hover:underline dark:text-violet-300">Forgot password?</button>
-          </div>
+          <label htmlFor="password" className={labelClass}>Password</label>
           <div className={fieldClass}>
             <LockKeyhole size={13} aria-hidden="true" />
             <input id="password" name="password" type={visible ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••••••••••••" required maxLength={256} className={inputClass} />
             <button type="button" className="-mr-2 grid size-8 place-items-center rounded focus-visible:outline-2" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={14} /> : <Eye size={14} />}</button>
           </div>
+          <button type="button" disabled={busy} onClick={onForgot} className="mt-1 ml-auto block text-[10px] font-semibold text-[#545383] hover:underline dark:text-violet-300">Forgot password?</button>
         </div>
         <label className="mt-3 flex w-fit cursor-pointer items-center gap-1.5 text-xs" title="Remember your email address on this device">
           <span className="relative grid size-3.5 shrink-0 place-items-center">
