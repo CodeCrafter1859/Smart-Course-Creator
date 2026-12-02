@@ -1,17 +1,46 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+
+const themeKey = 'course-theme'
+type Theme = 'light' | 'dark'
+
+function readTheme(): Theme {
+  try {
+    return localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light'
+  } catch {
+    return 'light'
+  }
+}
 
 export function useAuthTheme() {
-  const [dark, setDark] = useState(() => {
-    try {
-      const theme = sessionStorage.getItem('course-theme')
-      if (theme) return theme === 'dark'
-    } catch { /* Fall back to the system preference. */ }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  })
+  const [theme, setTheme] = useState<Theme>(readTheme)
+
+  useEffect(() => {
+    function syncTheme() {
+      try {
+        const saved = localStorage.getItem(themeKey)
+        if (saved === 'light' || saved === 'dark') {
+          setTheme(saved)
+        } else {
+          localStorage.setItem(themeKey, 'light')
+          setTheme('light')
+        }
+      } catch { /* The toggle still works when browser storage is unavailable. */ }
+    }
+
+    function onStorage(event: StorageEvent) {
+      if (event.storageArea === localStorage && (event.key === themeKey || event.key === null)) syncTheme()
+    }
+
+    window.addEventListener('storage', onStorage)
+    syncTheme()
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   function toggleTheme() {
-    try { sessionStorage.setItem('course-theme', dark ? 'light' : 'dark') } catch { /* Storage is optional. */ }
-    setDark(!dark)
+    const next = theme === 'light' ? 'dark' : 'light'
+    setTheme(next)
+    try { localStorage.setItem(themeKey, next) } catch { /* Use the in-memory selection. */ }
   }
-  return { dark, toggleTheme }
+
+  return { dark: theme === 'dark', toggleTheme }
 }
