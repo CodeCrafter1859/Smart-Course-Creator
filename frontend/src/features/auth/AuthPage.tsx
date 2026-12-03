@@ -9,19 +9,19 @@ import { SigninPage } from './signin/SigninPage'
 import { SignupPage } from './signup/SignupPage'
 
 const routes = {
-  login: '/', signup: '/signup', account: '/account', dashboard: '/dashboard', change: '/change-password',
+  login: '/', signup: '/signup', dashboard: '/dashboard', change: '/change-password',
   forgot: '/forgot-password', resend: '/resend-verification', 'verify-email': '/verify-email',
   'reset-password': '/reset-password', check: '/check-email', recovery: '/reset-email-sent',
 } as const
 type Screen = keyof typeof routes
 
 const titles = {
-  account: 'Your account', change: 'Change password', forgot: 'Forgot password?',
+  change: 'Change password', forgot: 'Forgot password?',
   resend: 'Resend verification email', 'verify-email': 'Verify email',
   'reset-password': 'Reset password', check: 'Check your email', recovery: 'Check your email',
 }
 const descriptions = {
-  account: 'Signed in as', change: 'Enter your current password and choose a new one.',
+  change: 'Enter your current password and choose a new one.',
   forgot: 'Enter your email address to request a password reset link.',
   resend: 'Enter your email address to request a fresh verification link.',
   'verify-email': 'Confirm your email address to finish creating your account.',
@@ -36,7 +36,7 @@ const actions = {
 const primary = 'mt-4 min-h-9 w-full rounded-md bg-[#5b5a8b] px-4 text-xs font-bold text-white hover:bg-[#504f7c] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-65'
 const secondary = 'rounded text-xs font-medium text-[#545383] hover:underline focus-visible:outline-2 dark:text-violet-300'
 const initial = (Object.keys(routes) as Screen[]).find(key => routes[key] === location.pathname) ?? 'login'
-const needsSession = initial === 'dashboard' || initial === 'login' || initial === 'account' || initial === 'change'
+const needsSession = initial === 'dashboard' || initial === 'login' || initial === 'change'
 let token = ''
 if (initial === 'verify-email' || initial === 'reset-password') {
   const url = new URL(location.href)
@@ -95,7 +95,7 @@ export default function AuthPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current || screen === 'dashboard' || screen === 'account' || screen === 'check' || screen === 'recovery') return
+    if (pending.current || screen === 'dashboard' || screen === 'check' || screen === 'recovery') return
     pending.current = true
     const body = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     setBusy(true)
@@ -103,12 +103,11 @@ export default function AuthPage() {
     setUnverified(false)
     try {
       if (screen === 'login') {
-        await login(body)
-        setProfile(await loadProfile())
+        setProfile(await login(body))
         navigate('dashboard')
       } else if (screen === 'change') {
         const result = await changePassword(body)
-        navigate('account', result.message)
+        navigate('dashboard', result.message)
       } else {
         if (screen === 'verify-email' || screen === 'reset-password') body.token = token
         const result = await submitAuth(screen, body)
@@ -140,8 +139,8 @@ export default function AuthPage() {
     finally { pending.current = false; setBusy(false) }
   }
 
-  if (restoring) return <AuthLayout label="Your account"><p role="status" className="text-center text-sm">Restoring your session…</p></AuthLayout>
-  if (screen === 'dashboard') return profile ? <DashboardPage key={profile.id} /> : null
+  if (restoring) return <AuthLayout label="Session"><p role="status" className="text-center text-sm">Restoring your session…</p></AuthLayout>
+  if (screen === 'dashboard') return profile ? <DashboardPage key={profile.id} profile={profile} onSettings={() => navigate('change')} onLogout={logout} busy={busy} message={message} /> : null
   if (screen === 'login') return <SigninPage submit={submit} onSignup={() => navigate('signup')} onForgot={() => navigate('forgot')}
     onResend={unverified ? () => navigate('resend') : undefined} busy={busy} message={message} />
   if (screen === 'signup') return <SignupPage onSubmit={submit} onSignIn={() => navigate('login')} busy={busy} message={message} />
@@ -153,7 +152,6 @@ export default function AuthPage() {
         <h1 className="text-[27px] leading-tight font-bold tracking-[-0.035em]">{titles[screen]}</h1>
         <p className="mt-1 text-xs leading-relaxed text-[#625f6c] dark:text-[#c9c4d2]">
           {linkMissing ? 'This link is missing its confirmation token. Request a fresh email to continue.' : descriptions[screen]}
-          {screen === 'account' && <strong className="ml-1 break-all">{profile?.email}</strong>}
         </p>
         {screen in actions && (
           <form key={screen} onSubmit={submit} aria-busy={busy}>
@@ -164,12 +162,10 @@ export default function AuthPage() {
           </form>
         )}
         {message && <p role="status" className="mt-3 text-xs leading-relaxed">{message}</p>}
-        {screen === 'account' && <button className={primary} disabled={busy} onClick={() => navigate('change')}>Change password</button>}
         <nav aria-label="Account actions" className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-3">
           {(screen === 'check' || screen === 'verify-email') && <button className={secondary} disabled={busy} onClick={() => navigate('resend')}>Resend verification email</button>}
           {(screen === 'reset-password' || screen === 'recovery') && <button className={secondary} disabled={busy} onClick={() => navigate('forgot')}>Request another reset link</button>}
-          {screen === 'account' ? <button className={secondary} disabled={busy} onClick={logout}>Sign out</button>
-            : screen === 'change' ? <button className={secondary} disabled={busy} onClick={() => navigate('account')}>Back to account</button>
+          {screen === 'change' ? <button className={secondary} disabled={busy} onClick={() => navigate('dashboard')}>Back to dashboard</button>
             : <button className={secondary} disabled={busy} onClick={() => navigate('login')}>Back to sign in</button>}
         </nav>
       </div>

@@ -38,3 +38,28 @@ test('concurrent protected requests share a refresh and retry each request only 
   assert.equal(refreshes, 3)
   assert.equal(reads, 6)
 })
+
+test('signup submits a trimmed full name and enforces the 200-character limit', async t => {
+  const vite = await createServer({
+    define: { 'import.meta.env.VITE_API_ORIGIN': JSON.stringify('http://localhost:8000') },
+    server: { middlewareMode: true, hmr: false }, appType: 'custom',
+  })
+  t.after(() => vite.close())
+  const auth = await vite.ssrLoadModule('/src/common/api/auth.ts')
+  const bodies = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.pathname, '/api/v1/auth/signup')
+    bodies.push(JSON.parse(options.body))
+    return Response.json({ message: 'Check your email' }, { status: 202 })
+  })
+  const fields = { email: 'learner@example.com', password: 'test-password' }
+  await auth.submitAuth('signup', { ...fields, full_name: '  Renée Das  ' })
+  assert.deepEqual(bodies[0], { ...fields, full_name: 'Renée Das' })
+  const limit = '𐐀'.repeat(200)
+  await auth.submitAuth('signup', { ...fields, full_name: limit })
+  assert.equal(bodies[1].full_name, limit)
+  for (const invalid of ['   ', limit + 'a']) {
+    await assert.rejects(auth.submitAuth('signup', { ...fields, full_name: invalid }), /full name/i)
+  }
+  assert.equal(bodies.length, 2)
+})

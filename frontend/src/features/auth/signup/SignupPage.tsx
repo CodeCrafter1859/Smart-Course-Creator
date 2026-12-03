@@ -51,7 +51,7 @@ export function SignupPage({ onSubmit, onSignIn, busy, message }: SignupPageProp
                   <label htmlFor="name" className={labelClass}>Full name</label>
                   <div className={fieldClass}>
                     <UserRound size={13} aria-hidden="true" />
-                    <input id="name" autoComplete="name" placeholder="Elena Rostova" required className={inputClass} />
+                    <input id="name" name="full_name" autoComplete="name" placeholder="Elena Rostova" required className={inputClass} />
                   </div>
                 </div>
                 <div>

@@ -25,7 +25,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from limits import RateLimitItemPerDay, RateLimitItemPerMinute
 from limits.storage import MemoryStorage
 from limits.strategies import MovingWindowRateLimiter
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 from sqlalchemy import create_engine, delete, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 
@@ -51,6 +51,12 @@ class SignIn(Email):
 
 class SignUp(Email):
     password: Password
+    full_name: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+        ]
+        | None
+    ) = None
 
 
 class Confirmation(BaseModel):
@@ -69,6 +75,7 @@ class Change(BaseModel):
 class Profile(BaseModel):
     id: str
     email: EmailStr
+    full_name: str | None
     email_verified: bool
     theme: str
 
@@ -99,7 +106,10 @@ def matches(encoded, password):
 
 
 def profile(user):
-    return {key: user[key] for key in ("id", "email", "email_verified", "theme")}
+    return {
+        key: user[key]
+        for key in ("id", "email", "full_name", "email_verified", "theme")
+    }
 
 
 def create_app(settings=None, mailer=None, *, engine=None):
@@ -113,6 +123,11 @@ def create_app(settings=None, mailer=None, *, engine=None):
             connection.execute(text("SELECT pg_advisory_xact_lock(729731504)"))
         metadata.create_all(connection)
         if connection.dialect.name == "postgresql":
+            connection.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(200)"
+                )
+            )
             legacy_type = connection.scalar(
                 text(
                     "SELECT atttypid = 'integer'::regtype FROM pg_attribute "
@@ -207,6 +222,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
         user = {
             "id": str(uuid4()),
             "email": body.email.lower(),
+            "full_name": body.full_name,
             "password_hash": passwords.hash(body.password),
             "email_verified": False,
             "is_active": True,

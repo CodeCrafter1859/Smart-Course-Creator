@@ -1,6 +1,6 @@
 import { ApiError, request } from './client'
 
-export type Profile = { id: string; email: string; email_verified: boolean; theme: string }
+export type Profile = { id: string; email: string; full_name: string | null; email_verified: boolean; theme: string }
 type Session = { user: Profile; access_token: string }
 type Fields = Record<string, string>
 const endpoints = {
@@ -11,7 +11,13 @@ let session: Session | undefined
 let refreshing: Promise<Session> | undefined
 const cookieLock = 'course-session-refresh'
 
-export function submitAuth(action: keyof typeof endpoints, fields: Fields) {
+export async function submitAuth(action: keyof typeof endpoints, fields: Fields) {
+  if (action === 'signup') {
+    const fullName = fields.full_name?.trim()
+    if (!fullName) throw new Error('Enter your full name.')
+    if (Array.from(fullName).length > 200) throw new Error('Full name must be 200 characters or fewer.')
+    fields = { ...fields, full_name: fullName }
+  }
   return request<{ message: string }>(endpoints[action], 'POST', fields)
 }
 
