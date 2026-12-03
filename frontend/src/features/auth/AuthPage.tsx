@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { KeyRound, Mail } from 'lucide-react'
 import { changePassword, loadProfile, login, signOut, submitAuth, type Profile } from '../../common/api/auth'
 import { ApiError } from '../../common/api/client'
+import { DashboardPage } from '../dashboard/DashboardPage'
 import { AuthLayout } from './AuthLayout'
 import { fieldClass, inputClass, labelClass } from './fieldStyles'
 import { SigninPage } from './signin/SigninPage'
 import { SignupPage } from './signup/SignupPage'
 
 const routes = {
-  login: '/', signup: '/signup', account: '/account', change: '/change-password',
+  login: '/', signup: '/signup', account: '/account', dashboard: '/dashboard', change: '/change-password',
   forgot: '/forgot-password', resend: '/resend-verification', 'verify-email': '/verify-email',
   'reset-password': '/reset-password', check: '/check-email', recovery: '/reset-email-sent',
 } as const
@@ -35,7 +36,7 @@ const actions = {
 const primary = 'mt-4 min-h-9 w-full rounded-md bg-[#5b5a8b] px-4 text-xs font-bold text-white hover:bg-[#504f7c] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-65'
 const secondary = 'rounded text-xs font-medium text-[#545383] hover:underline focus-visible:outline-2 dark:text-violet-300'
 const initial = (Object.keys(routes) as Screen[]).find(key => routes[key] === location.pathname) ?? 'login'
-const needsSession = initial === 'login' || initial === 'account' || initial === 'change'
+const needsSession = initial === 'dashboard' || initial === 'login' || initial === 'account' || initial === 'change'
 let token = ''
 if (initial === 'verify-email' || initial === 'reset-password') {
   const url = new URL(location.href)
@@ -83,7 +84,7 @@ export default function AuthPage() {
     loadProfile().then(user => {
       if (!active) return
       setProfile(user)
-      navigate(initial === 'change' ? 'change' : 'account')
+      navigate(initial === 'login' ? 'dashboard' : initial)
     }).catch(error => {
       if (!active) return
       const guest = initial === 'login' && error instanceof ApiError && error.status === 401
@@ -94,7 +95,7 @@ export default function AuthPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current || screen === 'account' || screen === 'check' || screen === 'recovery') return
+    if (pending.current || screen === 'dashboard' || screen === 'account' || screen === 'check' || screen === 'recovery') return
     pending.current = true
     const body = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     setBusy(true)
@@ -104,7 +105,7 @@ export default function AuthPage() {
       if (screen === 'login') {
         await login(body)
         setProfile(await loadProfile())
-        navigate('account')
+        navigate('dashboard')
       } else if (screen === 'change') {
         const result = await changePassword(body)
         navigate('account', result.message)
@@ -140,6 +141,7 @@ export default function AuthPage() {
   }
 
   if (restoring) return <AuthLayout label="Your account"><p role="status" className="text-center text-sm">Restoring your session…</p></AuthLayout>
+  if (screen === 'dashboard') return profile ? <DashboardPage key={profile.id} /> : null
   if (screen === 'login') return <SigninPage submit={submit} onSignup={() => navigate('signup')} onForgot={() => navigate('forgot')}
     onResend={unverified ? () => navigate('resend') : undefined} busy={busy} message={message} />
   if (screen === 'signup') return <SignupPage onSubmit={submit} onSignIn={() => navigate('login')} busy={busy} message={message} />
