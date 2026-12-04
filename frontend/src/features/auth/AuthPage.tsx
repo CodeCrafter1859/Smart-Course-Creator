@@ -36,6 +36,9 @@ const actions = {
 const primary = 'mt-4 min-h-9 w-full rounded-md bg-[#5b5a8b] px-4 text-xs font-bold text-white hover:bg-[#504f7c] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-65'
 const secondary = 'rounded text-xs font-medium text-[#545383] hover:underline focus-visible:outline-2 dark:text-violet-300'
 const initial = (Object.keys(routes) as Screen[]).find(key => routes[key] === location.pathname) ?? 'login'
+if (initial === 'login' && location.pathname !== routes.login) {
+  history.replaceState(null, '', routes.login)
+}
 const needsSession = initial === 'dashboard' || initial === 'login' || initial === 'change'
 let token = ''
 if (initial === 'verify-email' || initial === 'reset-password') {
@@ -139,7 +142,7 @@ export default function AuthPage() {
     finally { pending.current = false; setBusy(false) }
   }
 
-  if (restoring) return <AuthLayout label="Session"><p role="status" className="text-center text-sm">Restoring your session…</p></AuthLayout>
+  if (restoring) return null
   if (screen === 'dashboard') return profile ? <DashboardPage key={profile.id} profile={profile} onSettings={() => navigate('change')} onLogout={logout} busy={busy} message={message} /> : null
   if (screen === 'login') return <SigninPage submit={submit} onSignup={() => navigate('signup')} onForgot={() => navigate('forgot')}
     onResend={unverified ? () => navigate('resend') : undefined} busy={busy} message={message} />
