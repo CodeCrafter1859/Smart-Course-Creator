@@ -28,6 +28,7 @@ class RecordingMailer(AuthMailer):
 def make_client(tmp_path, *, token_ttl: int = 3600):
     mailer = RecordingMailer()
     settings = Settings(
+        profile_media_root=tmp_path / "media" / "profile",
         db_host="localhost",
         db_user="test",
         db_password="test",

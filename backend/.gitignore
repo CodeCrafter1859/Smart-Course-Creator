@@ -5,6 +5,7 @@ __pycache__/
 *.py[cod]
 .coverage
 data/
+media/profile/
 .agents
 .pytest_cache.mypy_cache/
 .ruff_cache/

@@ -20,8 +20,8 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def pg_app():
-    config = Settings()
+def pg_app(tmp_path):
+    config = Settings(profile_media_root=tmp_path / "media" / "profile")
     schema = "session_test_" + uuid4().hex
     admin = create_engine(config.postgres_url)
     engine = create_engine(

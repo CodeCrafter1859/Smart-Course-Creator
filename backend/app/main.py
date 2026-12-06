@@ -1,7 +1,9 @@
+import asyncio
 import hashlib
 import logging
 import secrets
 import time
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import uuid4
@@ -26,12 +28,16 @@ from limits.storage import MemoryStorage
 from limits.strategies import MovingWindowRateLimiter
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 from sqlalchemy import create_engine, delete, insert, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.mailer import AuthMailer
 from app.auth.schema import metadata, tokens, users
 from app.auth.sessions import IssuedSession, SessionManager, SessionRejected
 from app.core.config import Settings
+from app.profiles.routes import profile_router
+from app.profiles.schema import profiles
+from app.profiles.service import ProfileService
 
 passwords = PasswordHasher()
 dummy_hash = passwords.hash(secrets.token_urlsafe())
@@ -142,12 +148,31 @@ def create_app(settings=None, mailer=None, *, engine=None):
                         "USING to_timestamp(created_at)"
                     )
                 )
-    app = FastAPI()
+    service = ProfileService(engine, config.profile_media_root)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async def clean_periodically():
+            while True:
+                try:
+                    await run_in_threadpool(service.clean_media)
+                except OSError:
+                    logging.getLogger(__name__).exception("Profile cleanup unavailable")
+                await asyncio.sleep(60)
+
+        task = asyncio.create_task(clean_periodically())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    app = FastAPI(lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[config.frontend_origin],
         allow_credentials=True,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -158,7 +183,11 @@ def create_app(settings=None, mailer=None, *, engine=None):
     @app.middleware("http")
     async def protect_browser_requests(request: Request, call_next):
         origin = request.headers.get("origin")
-        if request.method == "POST" and origin and origin != config.frontend_origin:
+        if (
+            request.method in {"POST", "PATCH", "DELETE"}
+            and origin
+            and origin != config.frontend_origin
+        ):
             return JSONResponse({"detail": "Invalid origin"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -235,6 +264,11 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 db.execute(insert(users).values(**user))
             except IntegrityError:
                 raise HTTPException(409, "Email already registered") from None
+            db.execute(
+                insert(profiles).values(
+                    user_id=user["id"], updated_at=user["created_at"]
+                )
+            )
             send_link(db, user, "verify-email", background)
         return {"message": "Check your email to verify your account"}
 
@@ -332,13 +366,16 @@ def create_app(settings=None, mailer=None, *, engine=None):
             HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
         ],
     ):
-        with engine.connect() as db:
-            try:
+        try:
+            with engine.connect() as db:
                 return session_manager.authenticate(
                     db, credentials.credentials if credentials else ""
                 )
-            except SessionRejected as exc:
-                raise HTTPException(401, str(exc)) from None
+        except SessionRejected as exc:
+            raise HTTPException(401, str(exc)) from None
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception("Unable to read session")
+            raise HTTPException(503, "Session storage unavailable") from None
 
     @app.get(prefix + "/me", response_model=Profile)
     def me(account: Annotated[tuple, Depends(identity)]):
@@ -400,4 +437,5 @@ def create_app(settings=None, mailer=None, *, engine=None):
             session_manager.revoke_for_user(db, user["id"], keep_family=family)
         return {"message": "Password updated"}
 
+    app.include_router(profile_router(service, identity, limiter))
     return app
