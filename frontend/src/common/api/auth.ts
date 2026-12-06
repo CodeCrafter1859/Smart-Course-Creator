@@ -1,4 +1,4 @@
-import { ApiError, request } from './client'
+import { ApiError, request, sendRequest } from './client'
 
 export type Profile = { id: string; email: string; full_name: string | null; email_verified: boolean; theme: string }
 type Session = { user: Profile; access_token: string }
@@ -61,9 +61,21 @@ export function changePassword(fields: Fields) {
   return authorized(access => request<{ message: string }>('password/change', 'POST', fields, access))
 }
 
+function clearSession() {
+  session = undefined
+}
+
+export function deleteAccount(currentPassword: string) {
+  return authorized(access => navigator.locks.request(cookieLock, async () => {
+    const response = await sendRequest('delete-account', 'DELETE', { current_password: currentPassword }, access)
+    if (response.status !== 204) throw new Error('Deletion was not confirmed.')
+    clearSession()
+  }))
+}
+
 export function signOut() {
   return navigator.locks.request(cookieLock, async () => {
     await request<void>('logout', 'POST', {})
-    session = undefined
+    clearSession()
   })
 }

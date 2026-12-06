@@ -1,17 +1,16 @@
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Camera, Moon, Sun, X } from 'lucide-react'
+import { Camera, X } from 'lucide-react'
 import { ApiError } from '../common/api/client'
 import { getProfile, loadProfilePicture, removePicture, replacePicture, saveProfile, type ProfileDetails } from '../common/api/profile'
 import { inputClass, labelClass } from '../features/auth/fieldStyles'
 import { fields, profileChanges, profileDraft, today, type Draft } from '../features/profile/profileForm'
 
 type Props = {
+  startEditing?: boolean
   name: string
   initials: string
   avatar: string
   onPictureChange: (picture: Blob | null) => void
-  dark: boolean
-  toggleTheme: () => void
   onClose: () => void
   onSaved: (profile: ProfileDetails) => void
   onExpired: (message: string) => void
@@ -31,7 +30,7 @@ const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
 const countries = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ').map(code => regionNames.of(code)!).sort()
 const accepted = 'image/jpeg,image/png,image/webp'
 
-export function ProfileModal({ name, initials, avatar, onPictureChange, dark, toggleTheme, onClose, onSaved, onExpired }: Props) {
+export function ProfileModal({ startEditing = false, name, initials, avatar, onPictureChange, onClose, onSaved, onExpired }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const locked = useRef(false)
@@ -62,6 +61,7 @@ export function ProfileModal({ name, initials, avatar, onPictureChange, dark, to
         const profile = await getProfile()
         if (!active) return
         setSaved(profile)
+        if (startEditing) setDraft(current => current ?? profileDraft(profile))
         const image = await loadProfilePicture(profile)
         if (active) onPictureChange(image)
       } catch (reason) { if (active) loadError(reason) }
@@ -69,7 +69,7 @@ export function ProfileModal({ name, initials, avatar, onPictureChange, dark, to
     }
     void load()
     return () => { active = false }
-  }, [attempt, onPictureChange])
+  }, [attempt, onPictureChange, startEditing])
 
   async function run(label: string, work: () => Promise<void>) {
     if (locked.current || busy) return
@@ -142,11 +142,10 @@ export function ProfileModal({ name, initials, avatar, onPictureChange, dark, to
           </div>
           {saved && <p className="mt-1 break-all text-[11px] leading-tight text-[#615d70] dark:text-[#c5bfcf]">{saved.email}</p>}
         </div></>}
-        {/* <button type="button" onClick={toggleTheme} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} className={iconButton}>{dark ? <Sun size={15} /> : <Moon size={15} />}</button> */}
         <button type="button" disabled={busy && operation !== 'Loading profile…'} onClick={onClose} aria-label="Close profile" className={iconButton}><X size={16} /></button>
       </header>
       <div className="[@media(min-width:560px)_and_(max-height:450px)]:contents [@media(min-width:560px)_and_(max-height:450px)]:space-y-0 space-y-2 p-3 min-[480px]:space-y-4 min-[480px]:p-[18px]">
-        {/* <p role="status" className="col-span-full text-xs leading-tight text-[#504d71] dark:text-[#d8d0f0] empty:hidden">{operation || notice}</p> */}
+        <p role="status" className="sr-only">{operation || notice}</p>
         {error && <p role="alert" className="col-span-full text-xs text-red-700 dark:text-red-300">{error}</p>}
         {!busy && (!saved || (saved.profile_picture_url && !avatar && error)) && <button type="button" className={button} onClick={() => setAttempt(n => n + 1)}>Retry loading profile</button>}
         {saved && <>

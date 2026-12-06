@@ -1,3 +1,4 @@
+import { passwordStrength } from '../passwordStrength'
 import { useAuthTheme } from '../useAuthTheme'
 import { useState, type FormEventHandler } from 'react'
 import { BookOpen, Check, Eye, EyeOff, LockKeyhole, Mail, Moon, ShieldCheck, Sun, UserRound, Zap } from 'lucide-react'
@@ -19,16 +20,7 @@ export function SignupPage({ onSubmit, onSignIn, busy, message }: SignupPageProp
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
 
-  const criteria = [
-    Array.from(password).length >= 8,
-    /\p{Lu}/u.test(password),
-    /\p{Ll}/u.test(password),
-    /\p{Nd}/u.test(password),
-    /[\p{P}\p{S}]/u.test(password),
-  ]
-  const score = criteria.filter(Boolean).length
-  const levels = ['', 'Very weak', 'Weak', 'Fair', 'Good', 'Strong']
-  const fills = ['', 'bg-red-600', 'bg-orange-600', 'bg-amber-500', 'bg-teal-600', 'bg-emerald-700']
+  const { criteria, score, levels, fills } = passwordStrength(password)
   return (
     <main className={dark ? 'dark' : ''}>
       <div className="grid h-dvh border-t-[5px] border-b-4 border-t-[#3c3c3c] border-b-[#fcf8fe] bg-white font-['Plus_Jakarta_Sans_Variable',sans-serif] text-[#302e3a] md:grid-cols-2 dark:border-b-[#191722] dark:bg-[#181720] dark:text-[#f4effa] dark:scheme-dark">

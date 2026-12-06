@@ -1,5 +1,3 @@
-import { LogoutModal } from '../../modal/LogoutModal'
-import { useRef } from 'react'
 import { BookMarked, BookOpen, BookOpenText, ChartNoAxesCombined, LayoutDashboard, LogOut, NotebookPen, PanelLeft, Settings, Sparkles } from 'lucide-react'
 
 const sections = [
@@ -14,10 +12,9 @@ const sections = [
   // { label: 'My Notes', icon: NotebookPen },
 ]
 
-type Props = { expanded: boolean; onToggle: () => void; onSettings: () => void; onLogout: () => void; busy: boolean }
+type Props = { settings: boolean; onDashboard: () => void; expanded: boolean; onToggle: () => void; onSettings: () => void; onLogout: () => void; busy: boolean }
 
-export function DashboardSidebar({ expanded, onToggle, onSettings, onLogout, busy }: Props) {
-  const logoutDialog = useRef<HTMLDialogElement>(null)
+export function DashboardSidebar({ settings, onDashboard, expanded, onToggle, onSettings, onLogout, busy }: Props) {
   const item = 'flex min-h-9 w-full items-center gap-3 rounded-md px-3 text-left text-xs focus-visible:outline-2'
   return (
     <aside aria-label="Sidebar" className={`flex shrink-0 flex-col border-r border-[#e6e2eb] bg-white dark:border-[#393542] dark:bg-[#211f29] ${expanded ? 'w-full sm:w-44 lg:w-56 xl:w-60' : 'w-12 sm:w-16'}`}>
@@ -29,23 +26,16 @@ export function DashboardSidebar({ expanded, onToggle, onSettings, onLogout, bus
       </div>
       <nav id="dashboard-navigation" aria-label="Dashboard navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-1.5 py-3 sm:px-3">
         {sections.map(({ label, icon: Icon }, index) => (
-          <button key={label} disabled={index !== 0} aria-current={index === 0 ? 'page' : undefined} aria-label={label} title={label}
-            className={`${item} ${expanded ? '' : 'justify-center px-0'} ${index === 0 ? 'bg-[#dedcf4] font-semibold text-[#33305d] dark:bg-[#49425f] dark:text-white' : ''}`}>
+          <button key={label} disabled={index !== 0} onClick={index === 0 ? onDashboard : undefined} aria-current={index === 0 && !settings ? 'page' : undefined} aria-label={label} title={label}
+            className={`${item} ${expanded ? '' : 'justify-center px-0'} ${index === 0 && !settings ? 'bg-[#dedcf4] font-semibold text-[#33305d] dark:bg-[#49425f] dark:text-white' : ''}`}>
             <Icon size={15} className="shrink-0" />{expanded && label}
           </button>
         ))}
       </nav>
       <div className="mx-1.5 shrink-0 border-t border-[#e6e2eb] py-2 sm:mx-3 dark:border-[#393542]">
-        <button aria-label="Settings" title="Settings" disabled={busy} onClick={onSettings} className={`${item} ${expanded ? '' : 'justify-center px-0'} hover:bg-violet-50 dark:hover:bg-white/5`}><Settings size={15} />{expanded && 'Settings'}</button>
-        <button aria-label="Logout" title="Logout" disabled={busy} aria-haspopup="dialog" onClick={() => {
-          const dialog = logoutDialog.current
-          if (dialog) {
-            dialog.returnValue = ''
-            dialog.showModal()
-          }
-        }} className={`${item} ${expanded ? '' : 'justify-center px-0'} text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-white/5`}><LogOut size={15} />{expanded && 'Logout'}</button>
+        <button aria-label="Settings" title="Settings" aria-current={settings ? 'page' : undefined} disabled={busy} onClick={onSettings} className={`${settings ? 'bg-[#dedcf4] font-semibold dark:bg-[#49425f]' : ''} ${item} ${expanded ? '' : 'justify-center px-0'} hover:bg-violet-50 dark:hover:bg-white/5`}><Settings size={15} />{expanded && 'Settings'}</button>
+        <button aria-label="Logout" title="Logout" disabled={busy} aria-haspopup="dialog" onClick={onLogout} className={`${item} ${expanded ? '' : 'justify-center px-0'} text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-white/5`}><LogOut size={15} />{expanded && 'Logout'}</button>
       </div>
-      <LogoutModal ref={logoutDialog} onLogout={onLogout} />
     </aside>
   )
 }

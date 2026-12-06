@@ -9,7 +9,7 @@ import { SigninPage } from './signin/SigninPage'
 import { SignupPage } from './signup/SignupPage'
 
 const routes = {
-  login: '/', signup: '/signup', dashboard: '/dashboard', profile: '/profile', change: '/change-password',
+  login: '/', signup: '/signup', settings: '/settings', dashboard: '/dashboard', profile: '/profile', change: '/change-password',
   forgot: '/forgot-password', resend: '/resend-verification', 'verify-email': '/verify-email',
   'reset-password': '/reset-password', check: '/check-email', recovery: '/reset-email-sent',
 } as const
@@ -39,7 +39,7 @@ const initial = (Object.keys(routes) as Screen[]).find(key => routes[key] === lo
 if (initial === 'login' && location.pathname !== routes.login) {
   history.replaceState(null, '', routes.login)
 }
-const needsSession = initial === 'profile' || initial === 'dashboard' || initial === 'login' || initial === 'change'
+const needsSession = initial === 'settings' || initial === 'profile' || initial === 'dashboard' || initial === 'login' || initial === 'change'
 let token = ''
 if (initial === 'verify-email' || initial === 'reset-password') {
   const url = new URL(location.href)
@@ -98,7 +98,7 @@ export default function AuthPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current || screen === 'profile' || screen === 'dashboard' || screen === 'check' || screen === 'recovery') return
+    if (pending.current || screen === 'settings' || screen === 'profile' || screen === 'dashboard' || screen === 'check' || screen === 'recovery') return
     pending.current = true
     const body = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     setBusy(true)
@@ -130,23 +130,27 @@ export default function AuthPage() {
     } finally { pending.current = false; setBusy(false) }
   }
 
+  function signedOut(notice = '') {
+    setProfile(undefined)
+    navigate('login', notice)
+  }
+
   async function logout() {
     if (pending.current) return
     pending.current = true
     setBusy(true)
     try {
       await signOut()
-      setProfile(undefined)
-      navigate('login')
+      signedOut()
     } catch { setMessage('Sign out failed. Please try again.') }
     finally { pending.current = false; setBusy(false) }
   }
 
   if (restoring) return null
-  if (screen === 'dashboard' || screen === 'profile') return profile ? <DashboardPage key={profile.id} profile={profile}
-    profileOpen={screen === 'profile'} onOpenProfile={() => navigate('profile')} onCloseProfile={() => navigate('dashboard')}
+  if (screen === 'dashboard' || screen === 'profile' || screen === 'settings') return profile ? <DashboardPage key={profile.id} profile={profile}
+    settings={screen === 'settings'} onDashboard={() => navigate('dashboard')} profileOpen={screen === 'profile'} onOpenProfile={() => navigate('profile')} onCloseProfile={() => navigate('dashboard')}
     onNameChange={full_name => setProfile(previous => previous && { ...previous, full_name })}
-    onExpired={notice => { setProfile(undefined); navigate('login', notice) }} onSettings={() => navigate('change')} onLogout={logout} busy={busy} message={message} /> : null
+    onSignedOut={signedOut} onSettings={() => navigate('settings')} onLogout={logout} busy={busy} message={message} /> : null
   if (screen === 'login') return <SigninPage submit={submit} onSignup={() => navigate('signup')} onForgot={() => navigate('forgot')}
     onResend={unverified ? () => navigate('resend') : undefined} busy={busy} message={message} />
   if (screen === 'signup') return <SignupPage onSubmit={submit} onSignIn={() => navigate('login')} busy={busy} message={message} />
@@ -164,7 +168,7 @@ export default function AuthPage() {
             {(screen === 'forgot' || screen === 'resend') && <Input name="email" label="Email address" />}
             {screen === 'change' && <Input name="current_password" label="Current password" />}
             {(screen === 'change' || screen === 'reset-password') && <Input name="new_password" label="New password" />}
-            <button className={primary} disabled={busy || linkMissing}>{busy ? 'Please wait…' : actions[screen as keyof typeof actions]}</button>
+            <button className={primary} disabled={busy || linkMissing}>{busy ? 'Please waitÃ¢â‚¬Â¦' : actions[screen as keyof typeof actions]}</button>
           </form>
         )}
         {message && <p role="status" className="mt-3 text-xs leading-relaxed">{message}</p>}
