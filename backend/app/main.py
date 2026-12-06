@@ -32,7 +32,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from app.auth.mailer import AuthMailer
-from app.auth.schema import metadata, tokens, users
+from app.auth.schema import metadata, sessions, tokens, users
 from app.auth.sessions import IssuedSession, SessionManager, SessionRejected
 from app.core.config import Settings
 from app.profiles.routes import profile_router
@@ -76,6 +76,10 @@ class Reset(Confirmation):
 class Change(BaseModel):
     current_password: Token
     new_password: Password
+
+
+class DeleteAccount(BaseModel, extra="forbid"):
+    current_password: Token
 
 
 class Profile(BaseModel):
@@ -356,6 +360,9 @@ def create_app(settings=None, mailer=None, *, engine=None):
     def logout(response: Response, refresh_token: str | None = Cookie(None)):
         with engine.begin() as db:
             session_manager.logout(db, refresh_token)
+        clear_refresh_cookie(response)
+
+    def clear_refresh_cookie(response: Response):
         response.delete_cookie(
             "refresh_token",
             path=cookie_path,
@@ -364,21 +371,58 @@ def create_app(settings=None, mailer=None, *, engine=None):
             samesite="strict",
         )
 
-    def identity(
-        credentials: Annotated[
-            HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
-        ],
-    ):
+    Bearer = Annotated[
+        HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
+    ]
+
+    def authenticate(db, credentials, *, lock_account=False):
         try:
-            with engine.connect() as db:
-                return session_manager.authenticate(
-                    db, credentials.credentials if credentials else ""
-                )
+            return session_manager.authenticate(
+                db,
+                credentials.credentials if credentials else "",
+                lock_account=lock_account,
+            )
         except SessionRejected as exc:
             raise HTTPException(401, str(exc)) from None
+
+    def identity(credentials: Bearer):
+        try:
+            with engine.connect() as db:
+                return authenticate(db, credentials)
         except SQLAlchemyError:
             logging.getLogger(__name__).exception("Unable to read session")
             raise HTTPException(503, "Session storage unavailable") from None
+
+    @app.delete(prefix + "/delete-account", status_code=204)
+    def delete_account(
+        body: DeleteAccount,
+        request: Request,
+        response: Response,
+        credentials: Bearer,
+        refresh_token: str | None = Cookie(None),
+    ):
+        """Permanently delete the authenticated account and end all its sessions."""
+        try:
+            with engine.begin() as db:
+                user, _ = authenticate(db, credentials, lock_account=True)
+                uid = user["id"]
+                limit_request(request, user["email"])
+                if not matches(user["password_hash"], body.current_password):
+                    raise HTTPException(403, "Incorrect current password")
+                clear_cookie = session_manager.owns_refresh_cookie(
+                    db, uid, refresh_token
+                )
+                for table in (sessions, tokens):
+                    db.execute(delete(table).where(table.c.user_id == uid))
+                service.delete_profile(db, uid)
+                db.execute(delete(users).where(users.c.id == uid))
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception("Account deletion unavailable")
+            raise HTTPException(503, "Account storage unavailable") from None
+
+        if clear_cookie:
+            clear_refresh_cookie(response)
+        service.clean_deleted_account_picture(uid)
 
     @app.get(prefix + "/me", response_model=Profile)
     def me(account: Annotated[tuple, Depends(identity)]):
@@ -434,6 +478,8 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 .where(users.c.id == user["id"])
                 .with_for_update()
             )
+            if encoded is None:
+                raise HTTPException(401, "Session expired")
             if not matches(encoded, body.current_password):
                 raise HTTPException(403, "Incorrect current password")
             replace_password(db, user["id"], body.new_password)

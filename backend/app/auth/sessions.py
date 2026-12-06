@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 import jwt
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select, text, update
 from sqlalchemy.engine import Connection, RowMapping
 
 from app.auth.schema import sessions, users
@@ -63,6 +63,17 @@ class SessionManager:
     def _digest(raw: str) -> str:
         return hashlib.sha256(raw.encode()).hexdigest()
 
+    def owns_refresh_cookie(self, db: Connection, uid: str, raw: str | None) -> bool:
+        return bool(
+            raw
+            and db.scalar(
+                select(sessions.c.user_id).where(
+                    sessions.c.refresh_token_hash == self._digest(raw),
+                    sessions.c.user_id == uid,
+                )
+            )
+        )
+
     def _locked_session(self, db, raw):
         condition = sessions.c.refresh_token_hash == self._digest(raw or "")
         uid = db.scalar(select(sessions.c.user_id).where(condition))
@@ -106,7 +117,9 @@ class SessionManager:
             condition &= sessions.c.family != keep_family
         db.execute(update(sessions).where(condition).values(revoked=True))
 
-    def authenticate(self, db: Connection, raw_access: str) -> tuple[RowMapping, str]:
+    def authenticate(
+        self, db: Connection, raw_access: str, *, lock_account: bool = False
+    ) -> tuple[RowMapping, str]:
         try:
             claims = jwt.decode(
                 raw_access,
@@ -117,6 +130,13 @@ class SessionManager:
         except jwt.InvalidTokenError:
             raise SessionRejected("Invalid access token") from None
         family = claims["jti"].split(".")[0]
+        if lock_account:
+            # Use the same account-first lock order as refresh and password reset.
+            if db.dialect.name == "sqlite":
+                db.execute(text("BEGIN IMMEDIATE"))
+            db.execute(
+                select(users.c.id).where(users.c.id == claims["sub"]).with_for_update()
+            )
         user = (
             db.execute(
                 select(users)

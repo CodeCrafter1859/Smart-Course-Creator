@@ -11,6 +11,16 @@ FastAPI serves interactive API documentation at `/docs` and the OpenAPI contract
 
 ## Profile API
 
+### Permanent account deletion
+
+Send `DELETE /api/v1/auth/delete-account` with the account's bearer token, `Content-Type: application/json`, and the JSON body `{"current_password":"…"}`. The bearer token identifies the account. Success returns `204 No Content` and clears the refresh cookie if it belongs to that account.
+
+Deletion removes the user, profile, sessions on all devices, and outstanding email verification and password reset tokens in one database transaction. Profile picture cleanup runs after commit. If the filesystem is temporarily unavailable, the existing cleanup task retries. Registering again with the same email creates a new account.
+
+An invalid or revoked session returns `401`, an incorrect password or disallowed browser origin returns `403`, invalid request fields return `422`, and rate-limited attempts return `429`.
+
+### Profile endpoints
+
 | Method | Path | Request and response |
 | --- | --- | --- |
 | GET | `/api/profile` | Returns the signed-in user's profile (200). |

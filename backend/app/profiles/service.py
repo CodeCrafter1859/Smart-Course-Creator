@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import insert, select, text, update
+from sqlalchemy import delete, insert, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.schema import users
@@ -132,3 +132,13 @@ class ProfileService:
                     self.store.reconcile(uid, version)
             except (ValueError, OSError, HTTPException):
                 logger.warning("Could not reconcile a profile directory")
+
+    def delete_profile(self, db, uid):
+        db.execute(delete(profiles).where(profiles.c.user_id == uid))
+
+    def clean_deleted_account_picture(self, uid):
+        try:
+            self.store.reconcile(uid, None)
+        except OSError:
+            # The periodic orphan cleanup retries after the database commit.
+            logger.warning("Profile picture cleanup deferred")
