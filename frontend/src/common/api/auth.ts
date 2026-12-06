@@ -41,7 +41,7 @@ function refresh() {
   return refreshing
 }
 
-async function authorized<T>(send: (access: string) => Promise<T>) {
+export async function authorized<T>(send: (access: string) => Promise<T>) {
   const current = session ?? await refresh()
   try {
     return await send(current.access_token)

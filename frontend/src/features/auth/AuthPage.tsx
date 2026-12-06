@@ -9,7 +9,7 @@ import { SigninPage } from './signin/SigninPage'
 import { SignupPage } from './signup/SignupPage'
 
 const routes = {
-  login: '/', signup: '/signup', dashboard: '/dashboard', change: '/change-password',
+  login: '/', signup: '/signup', dashboard: '/dashboard', profile: '/profile', change: '/change-password',
   forgot: '/forgot-password', resend: '/resend-verification', 'verify-email': '/verify-email',
   'reset-password': '/reset-password', check: '/check-email', recovery: '/reset-email-sent',
 } as const
@@ -39,7 +39,7 @@ const initial = (Object.keys(routes) as Screen[]).find(key => routes[key] === lo
 if (initial === 'login' && location.pathname !== routes.login) {
   history.replaceState(null, '', routes.login)
 }
-const needsSession = initial === 'dashboard' || initial === 'login' || initial === 'change'
+const needsSession = initial === 'profile' || initial === 'dashboard' || initial === 'login' || initial === 'change'
 let token = ''
 if (initial === 'verify-email' || initial === 'reset-password') {
   const url = new URL(location.href)
@@ -98,7 +98,7 @@ export default function AuthPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current || screen === 'dashboard' || screen === 'check' || screen === 'recovery') return
+    if (pending.current || screen === 'profile' || screen === 'dashboard' || screen === 'check' || screen === 'recovery') return
     pending.current = true
     const body = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     setBusy(true)
@@ -143,7 +143,10 @@ export default function AuthPage() {
   }
 
   if (restoring) return null
-  if (screen === 'dashboard') return profile ? <DashboardPage key={profile.id} profile={profile} onSettings={() => navigate('change')} onLogout={logout} busy={busy} message={message} /> : null
+  if (screen === 'dashboard' || screen === 'profile') return profile ? <DashboardPage key={profile.id} profile={profile}
+    profileOpen={screen === 'profile'} onOpenProfile={() => navigate('profile')} onCloseProfile={() => navigate('dashboard')}
+    onNameChange={full_name => setProfile(previous => previous && { ...previous, full_name })}
+    onExpired={notice => { setProfile(undefined); navigate('login', notice) }} onSettings={() => navigate('change')} onLogout={logout} busy={busy} message={message} /> : null
   if (screen === 'login') return <SigninPage submit={submit} onSignup={() => navigate('signup')} onForgot={() => navigate('forgot')}
     onResend={unverified ? () => navigate('resend') : undefined} busy={busy} message={message} />
   if (screen === 'signup') return <SignupPage onSubmit={submit} onSignIn={() => navigate('login')} busy={busy} message={message} />
