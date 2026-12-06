@@ -25,6 +25,10 @@ export function getPicture(url: string) {
   return authorized(async access => (await sendRequest(url, 'GET', undefined, access)).blob())
 }
 
+export function loadProfilePicture(profile: ProfileDetails) {
+  return profile.profile_picture_url ? getPicture(profile.profile_picture_url) : null
+}
+
 export async function replacePicture(file: File) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPEG, PNG, or WebP image.')
   if (file.size > 5 * 1024 * 1024) throw new Error('Choose an image of 5 MiB or less.')

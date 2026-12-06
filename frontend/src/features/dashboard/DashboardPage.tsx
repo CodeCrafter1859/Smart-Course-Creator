@@ -1,7 +1,9 @@
-import { ProfileModal } from '../../../modal/ProfileModal'
-import { useEffect, useState } from 'react'
+import { ProfileModal } from '../../modal/ProfileModal'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Moon, Search, Sparkles, Sun } from 'lucide-react'
 import type { Profile } from '../../common/api/auth'
+import { ApiError } from '../../common/api/client'
+import { getProfile, loadProfilePicture } from '../../common/api/profile'
 import { useAuthTheme } from '../auth/useAuthTheme'
 import { DashboardOverview } from './DashboardOverview'
 import { DashboardSidebar } from './DashboardSidebar'
@@ -27,6 +29,30 @@ function displayName(profile: Profile) {
 
 export function DashboardPage({ profile, profileOpen, onOpenProfile, onCloseProfile, onNameChange, onExpired, onSettings, onLogout, busy, message }: Props) {
   const { dark, toggleTheme } = useAuthTheme()
+  const [avatar, setAvatar] = useState('')
+  const pictureLoaded = useRef(false)
+  const updatePicture = useCallback((picture: Blob | null) => {
+    pictureLoaded.current = true
+    setAvatar(picture ? URL.createObjectURL(picture) : '')
+  }, [])
+  const sessionExpired = useEffectEvent(onExpired)
+  useEffect(() => {
+    if (profileOpen || pictureLoaded.current) return
+    let active = true
+    async function loadAvatar() {
+      try {
+        const details = await getProfile()
+        if (!active) return
+        const picture = await loadProfilePicture(details)
+        if (active) updatePicture(picture)
+      } catch (error) {
+        if (active && error instanceof ApiError && error.status === 401) sessionExpired(error.message)
+      }
+    }
+    void loadAvatar()
+    return () => { active = false }
+  }, [profileOpen, updatePicture])
+  useEffect(() => () => { if (avatar) URL.revokeObjectURL(avatar) }, [avatar])
   const [expanded, setExpanded] = useState(() => window.matchMedia('(min-width: 48rem)').matches)
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 48rem)')
@@ -50,7 +76,9 @@ export function DashboardPage({ profile, profileOpen, onOpenProfile, onCloseProf
             <div className="flex shrink-0 items-center gap-1 sm:gap-3">
               <button type="button" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} className="grid size-8 place-items-center rounded-full hover:bg-violet-100 dark:hover:bg-white/10">{dark ? <Sun size={15} /> : <Moon size={15} />}</button>
               <button type="button" onClick={onOpenProfile} aria-haspopup="dialog" aria-label="Profile" title="Profile" className="flex items-center gap-2 rounded-md text-xs font-semibold">
-                <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-[#dedcf4] text-[10px] text-[#48416d]">{initials}</span>
+                <span aria-hidden="true" className="grid size-7 place-items-center overflow-hidden rounded-full bg-[#dedcf4] text-[10px] text-[#48416d]">
+                  {avatar ? <img src={avatar} alt="" className="size-full object-cover" /> : initials}
+                </span>
                 <span className="hidden max-w-36 truncate sm:block">{name}</span>
               </button>
             </div>
@@ -67,7 +95,7 @@ export function DashboardPage({ profile, profileOpen, onOpenProfile, onCloseProf
           </main>
         </div>
       </div>
-      {profileOpen && <ProfileModal name={name} initials={initials} dark={dark} toggleTheme={toggleTheme} onClose={onCloseProfile}
+      {profileOpen && <ProfileModal name={name} initials={initials} avatar={avatar} onPictureChange={updatePicture} dark={dark} toggleTheme={toggleTheme} onClose={onCloseProfile}
         onSaved={updated => onNameChange(updated.full_name)} onExpired={onExpired} />}
     </div>
   )

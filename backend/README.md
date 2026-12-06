@@ -34,6 +34,8 @@ Uploads accept single-frame images up to 5 MiB and 12 megapixels. Pictures are r
 
 ## Database and media operations
 
+On startup the backend creates `media/` with two directories, `documents/` and `profile/`. With a custom `PROFILE_MEDIA_ROOT`, it creates `documents/` beside the configured profile directory. User-specific directories are created on picture upload.
+
 Startup creates missing tables using the backend's shared SQLAlchemy metadata. For an existing PostgreSQL installation, after the auth schema has been initialized and its creation timestamps upgraded, run `python -m alembic upgrade head` from the backend directory. Alembic records the migration in the configured database. Existing users can also initialize their row on first access. Signup writes both rows in one transaction. PostgreSQL enforces one profile per account through a cascading primary-key foreign key. Name, email and creation time are read from the account.
 
 Mount persistent storage at `media/profile` or set `PROFILE_MEDIA_ROOT` to the equivalent directory. All workers sharing a database must share this storage with atomic same-directory rename support. Give the backend exclusive write access and back it up with the database. Serve pictures through FastAPI so bearer authorization applies.

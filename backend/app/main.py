@@ -152,6 +152,9 @@ def create_app(settings=None, mailer=None, *, engine=None):
 
     @asynccontextmanager
     async def lifespan(app):
+        config.profile_media_root.mkdir(parents=True, exist_ok=True)
+        (config.profile_media_root.parent / "documents").mkdir(exist_ok=True)
+
         async def clean_periodically():
             while True:
                 try:

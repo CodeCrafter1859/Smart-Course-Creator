@@ -1,4 +1,4 @@
-import { LogoutModal } from '../../../modal/LogoutModal'
+import { LogoutModal } from '../../modal/LogoutModal'
 import { useRef } from 'react'
 import { BookMarked, BookOpen, BookOpenText, ChartNoAxesCombined, LayoutDashboard, LogOut, NotebookPen, PanelLeft, Settings, Sparkles } from 'lucide-react'
 
