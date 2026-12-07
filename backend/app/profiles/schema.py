@@ -22,7 +22,6 @@ profiles = Table(
     Column("date_of_birth", Date),
     Column("gender", String(100)),
     Column("country", String(100)),
-    Column("state", String(100)),
     Column("occupation", String(200)),
     Column("picture_path", String(100)),
     Column("picture_version", String(32)),
@@ -55,10 +54,9 @@ class ProfilePatch(BaseModel):
     date_of_birth: date | None = None
     gender: ShortText | None = None
     country: ShortText | None = None
-    state: ShortText | None = None
     occupation: Name | None = None
 
-    @field_validator("full_name", "bio", "gender", "country", "state", "occupation")
+    @field_validator("full_name", "bio", "gender", "country", "occupation")
     @classmethod
     def valid_text(cls, value):
         if value is not None and "\x00" in value:

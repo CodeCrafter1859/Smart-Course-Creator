@@ -25,7 +25,7 @@ const detailLabel = 'text-[10px] font-medium leading-tight text-[#625e70] dark:t
 const detailValue = 'mt-0.5 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs leading-4'
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const compactInput = 'flex h-7 [@media(min-height:640px)]:h-9 min-w-0 rounded-md border border-[#b3b0bc] px-2 focus-within:border-[#5b5a8b] focus-within:ring-1 focus-within:ring-[#5b5a8b] dark:border-[#626070]'
-const editFields = ['full_name', 'email', 'bio', 'occupation', 'date_of_birth', 'gender', 'country', 'state'] as const
+const editFields = ['full_name', 'email', 'bio', 'occupation', 'date_of_birth', 'gender', 'country'] as const
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
 const countries = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ').map(code => regionNames.of(code)!).sort()
 const accepted = 'image/jpeg,image/png,image/webp'
@@ -119,7 +119,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
   const details = saved && [
     ['Full Name', saved.full_name], ['Email Address', saved.email],
     ['Occupation', saved.occupation], ['Date of Birth', saved.date_of_birth && dateFormat.format(new Date(saved.date_of_birth + 'T00:00:00'))],
-    ['Gender', saved.gender], ['Country', saved.country], ['State', saved.state],
+    ['Gender', saved.gender], ['Country', saved.country],
     ['Account Creation Date', dateFormat.format(new Date(saved.created_at))],
     ['Last Updated Date', dateFormat.format(new Date(saved.updated_at))],
   ]
@@ -174,7 +174,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
                 id: 'profile-' + key, value: draft[key], disabled: busy,
                 onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft({ ...draft, [key]: event.target.value }),
               }
-              return <div key={key} className={key === 'bio' || key === 'state' ? 'col-span-full [@media(min-width:560px)_and_(max-height:450px)]:col-span-2 min-w-0' : 'min-w-0'}>
+              return <div key={key} className={key === 'bio' ? 'col-span-full [@media(min-width:560px)_and_(max-height:450px)]:col-span-2 min-w-0' : 'min-w-0'}>
                 <label htmlFor={props.id} className={labelClass}>{fields[key][0]}</label>
                 {key === 'bio' ? <textarea {...props} rows={2} className="block w-full rounded-md border border-[#b3b0bc] bg-transparent px-2 py-1 text-xs leading-tight focus-visible:outline-2 focus-visible:outline-[#7972b7] dark:border-[#626070]" /> :
                   <div className={compactInput}><input {...props} list={key === 'gender' || key === 'country' ? 'profile-options-' + key : undefined} autoFocus={key === 'full_name'} type={key === 'date_of_birth' ? 'date' : 'text'} max={key === 'date_of_birth' ? today() : undefined} className={inputClass} /></div>}

@@ -1,7 +1,7 @@
 import { authorized } from './auth'
 import { request, sendRequest } from './client'
 
-export type EditableProfile = Record<'full_name' | 'bio' | 'occupation' | 'date_of_birth' | 'gender' | 'country' | 'state', string | null>
+export type EditableProfile = Record<'full_name' | 'bio' | 'occupation' | 'date_of_birth' | 'gender' | 'country', string | null>
 export type ProfileDetails = EditableProfile & {
   user_id: string
   email: string
