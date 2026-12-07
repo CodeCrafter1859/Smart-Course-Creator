@@ -42,16 +42,29 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Edit `backend/.env` with these values:
+Edit `backend/.env` using the variables below. Replace credential placeholders with your own values.
 
-| Setting | Local value |
-| --- | --- |
-| `DB_HOST`, `DB_PORT` | `127.0.0.1`, `5432` |
-| `DB_NAME`, `DB_USER` | `smart_course_creator`, `course_app` |
-| `DB_PASSWORD` | The password you set in PostgreSQL |
-| `JWT_SECRET` | The generated secret. Keep the same value across restarts. |
-| `FRONTEND_ORIGIN` | `http://localhost:5173` for local development |
-| `FRONTEND_LAN_ORIGIN` | Optional. Set this to your frontend's local network origin when accessing it over Wi-Fi or LAN. Otherwise, omit this setting. |
+| Variable | Example or default | Purpose |
+| --- | --- | --- |
+| `DB_HOST` | `127.0.0.1` | PostgreSQL server address. |
+| `DB_PORT` | `5432` | PostgreSQL server port. |
+| `DB_USER` | `course_app` | Database role that owns the application database. |
+| `DB_PASSWORD` | `<database-password>` | Password you set for the database role. |
+| `DB_NAME` | `smart_course_creator` | Application database name. |
+| `JWT_SECRET` | `<generated-secret>` | Random signing secret of at least 32 characters. Keep it consistent across restarts. |
+| `ACCESS_TOKEN_TTL_MINUTES` | `15` | Access token lifetime in minutes. |
+| `REFRESH_TOKEN_TTL_DAYS` | `14` | Refresh token lifetime in days. |
+| `EMAIL_VERIFICATION_TTL_MINUTES` | `1440` | Email verification link lifetime in minutes. |
+| `PASSWORD_RESET_TTL_MINUTES` | `60` | Password reset link lifetime in minutes. |
+| `FRONTEND_ORIGIN` | `http://localhost:5173` | Exact frontend origin used for browser access and email links. |
+| `FRONTEND_LAN_ORIGIN` | `http://192.168.0.167:5173` | Optional. Additional frontend origin for Wi-Fi or LAN access. Use your development machine's address, or omit this setting. |
+| `SMTP_HOST` | `smtp.gmail.com` | SMTP server supporting STARTTLS. |
+| `SMTP_PORT` | `587` | SMTP server port. |
+| `SMTP_USERNAME` | `<smtp-username>` | Mail provider username for sending emails. |
+| `SMTP_PASSWORD` | `<smtp-password-or-app-password>` | Mail provider password or app password. |
+| `SMTP_FROM_EMAIL` | `<sender-email-address>` | Sender address authorized by your mail provider. |
+| `SMTP_DAILY_LIMIT` | `100` | Rolling 24-hour email send budget per process. |
+| `VITE_API_ORIGIN` | `http://localhost:8000` | Backend origin read by the frontend from this shared environment file. |
 
 For email delivery, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` to your provider's STARTTLS settings. For Gmail, use `smtp.gmail.com`, port `587`, your Gmail address as the username and sender, and a Google App Password.
 
