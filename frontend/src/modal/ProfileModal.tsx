@@ -1,5 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Camera, X } from 'lucide-react'
+import { AdvanceDropdown } from '../components/AdvanceDropdown'
+import { countries } from '../constants/countries'
+import { gender } from '../constants/gender'
 import { ApiError } from '../common/api/client'
 import { getProfile, loadProfilePicture, removePicture, replacePicture, saveProfile, type ProfileDetails } from '../common/api/profile'
 import { inputClass, labelClass } from '../features/auth/fieldStyles'
@@ -26,8 +29,6 @@ const detailValue = 'mt-0.5 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const compactInput = 'flex h-7 [@media(min-height:640px)]:h-9 min-w-0 rounded-md border border-[#b3b0bc] px-2 focus-within:border-[#5b5a8b] focus-within:ring-1 focus-within:ring-[#5b5a8b] dark:border-[#626070]'
 const editFields = ['full_name', 'email', 'bio', 'occupation', 'date_of_birth', 'gender', 'country'] as const
-const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
-const countries = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ').map(code => regionNames.of(code)!).sort()
 const accepted = 'image/jpeg,image/png,image/webp'
 
 export function ProfileModal({ startEditing = false, name, initials, avatar, onPictureChange, onClose, onSaved, onExpired }: Props) {
@@ -166,6 +167,13 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
           </div>}
           {draft ? <form id="profile-form" onSubmit={save} className={fieldGrid}>
             {editFields.map(key => {
+              if (key === 'gender') return <AdvanceDropdown key={key} id="profile-gender" name="gender" label="Gender"
+                size="compact" options={gender} value={draft.gender} disabled={busy} placeholder="Select a gender"
+                searchPlaceholder="Search genders…" onChange={gender => setDraft({ ...draft, gender })} />
+              if (key === 'country') return <AdvanceDropdown key={key} id="profile-country" name="country" label="Country"
+                size="compact"
+                options={countries} value={draft.country} disabled={busy} placeholder="Select a country"
+                searchPlaceholder="Search countries…" onChange={country => setDraft({ ...draft, country })} />
               if (key === 'email') return <div key={key} className="min-w-0">
                 <label htmlFor="profile-email" className={labelClass}>Email Address</label>
                 <div className={compactInput}><input id="profile-email" type="email" readOnly value={saved.email} className={inputClass} /></div>
@@ -177,11 +185,9 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
               return <div key={key} className={key === 'bio' ? 'col-span-full [@media(min-width:560px)_and_(max-height:450px)]:col-span-2 min-w-0' : 'min-w-0'}>
                 <label htmlFor={props.id} className={labelClass}>{fields[key][0]}</label>
                 {key === 'bio' ? <textarea {...props} rows={2} className="block w-full rounded-md border border-[#b3b0bc] bg-transparent px-2 py-1 text-xs leading-tight focus-visible:outline-2 focus-visible:outline-[#7972b7] dark:border-[#626070]" /> :
-                  <div className={compactInput}><input {...props} list={key === 'gender' || key === 'country' ? 'profile-options-' + key : undefined} autoFocus={key === 'full_name'} type={key === 'date_of_birth' ? 'date' : 'text'} max={key === 'date_of_birth' ? today() : undefined} className={inputClass} /></div>}
+                  <div className={compactInput}><input {...props} autoFocus={key === 'full_name'} type={key === 'date_of_birth' ? 'date' : 'text'} max={key === 'date_of_birth' ? today() : undefined} className={inputClass} /></div>}
               </div>
             })}
-            <datalist id="profile-options-gender">{['Female', 'Male', 'Non-binary', 'Prefer not to say'].map(value => <option key={value} value={value} />)}</datalist>
-            <datalist id="profile-options-country">{countries.map(value => <option key={value} value={value} />)}</datalist>
             <div className="col-span-full flex flex-wrap justify-between gap-x-2 border-t border-[#efedf3] pt-2 text-[10px] text-[#625e70] dark:border-[#403b4b] dark:text-[#c7c0d1]">
               <span>Account created: {dateFormat.format(new Date(saved.created_at))}</span>
               <span>Last updated: {dateFormat.format(new Date(saved.updated_at))}</span>
