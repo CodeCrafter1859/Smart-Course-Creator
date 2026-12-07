@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Camera, X } from 'lucide-react'
 import { AdvanceDropdown } from '../components/AdvanceDropdown'
+import { Calendar } from '../components/Calendar'
 import { countries } from '../constants/countries'
 import { gender } from '../constants/gender'
 import { ApiError } from '../common/api/client'
@@ -167,6 +168,9 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
           </div>}
           {draft ? <form id="profile-form" onSubmit={save} className={fieldGrid}>
             {editFields.map(key => {
+              if (key === 'date_of_birth') return <Calendar key={key} id="profile-date_of_birth" name="date_of_birth" label="Date of birth"
+                size="compact" value={draft.date_of_birth} max={today()} disabled={busy}
+                onChange={date_of_birth => setDraft({ ...draft, date_of_birth })} />
               if (key === 'gender') return <AdvanceDropdown key={key} id="profile-gender" name="gender" label="Gender"
                 size="compact" options={gender} value={draft.gender} disabled={busy} placeholder="Select a gender"
                 searchPlaceholder="Search genders…" onChange={gender => setDraft({ ...draft, gender })} />
@@ -185,7 +189,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
               return <div key={key} className={key === 'bio' ? 'col-span-full [@media(min-width:560px)_and_(max-height:450px)]:col-span-2 min-w-0' : 'min-w-0'}>
                 <label htmlFor={props.id} className={labelClass}>{fields[key][0]}</label>
                 {key === 'bio' ? <textarea {...props} rows={2} className="block w-full rounded-md border border-[#b3b0bc] bg-transparent px-2 py-1 text-xs leading-tight focus-visible:outline-2 focus-visible:outline-[#7972b7] dark:border-[#626070]" /> :
-                  <div className={compactInput}><input {...props} autoFocus={key === 'full_name'} type={key === 'date_of_birth' ? 'date' : 'text'} max={key === 'date_of_birth' ? today() : undefined} className={inputClass} /></div>}
+                  <div className={compactInput}><input {...props} autoFocus={key === 'full_name'} type="text" className={inputClass} /></div>}
               </div>
             })}
             <div className="col-span-full flex flex-wrap justify-between gap-x-2 border-t border-[#efedf3] pt-2 text-[10px] text-[#625e70] dark:border-[#403b4b] dark:text-[#c7c0d1]">
