@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 
 const themeKey = 'course-theme'
-type Theme = 'light' | 'dark'
+type Theme = 'light' | 'dark' | 'system'
 
 function readTheme(): Theme {
   try {
-    return localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light'
+    const stored = localStorage.getItem(themeKey)
+    return stored === 'dark' || stored === 'system' ? stored : 'light'
   } catch {
     return 'light'
   }
@@ -18,7 +19,7 @@ export function useAuthTheme() {
     function syncTheme() {
       try {
         const saved = localStorage.getItem(themeKey)
-        if (saved === 'light' || saved === 'dark') {
+        if (saved === 'light' || saved === 'dark' || saved === 'system') {
           setTheme(saved)
         } else {
           localStorage.setItem(themeKey, 'light')
@@ -36,11 +37,18 @@ export function useAuthTheme() {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  function toggleTheme() {
-    const next = theme === 'light' ? 'dark' : 'light'
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setSystemDark(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  const dark = theme === 'dark' || (theme === 'system' && systemDark)
+  function selectTheme(next: Theme) {
     setTheme(next)
     try { localStorage.setItem(themeKey, next) } catch { /* Use the in-memory selection. */ }
   }
 
-  return { dark: theme === 'dark', toggleTheme }
+  return { theme, dark, selectTheme, toggleTheme: () => selectTheme(dark ? 'light' : 'dark') }
 }

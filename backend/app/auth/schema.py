@@ -8,6 +8,7 @@ users = Table(
     metadata,
     Column("id", String(36), primary_key=True),
     Column("email", String(320), unique=True, nullable=False),
+    Column("full_name", String(200)),
     Column("password_hash", String, nullable=False),
     Column("email_verified", Boolean, nullable=False),
     Column("is_active", Boolean, nullable=False),

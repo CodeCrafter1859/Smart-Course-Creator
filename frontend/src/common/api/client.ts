@@ -11,20 +11,26 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, method: 'GET' | 'POST', body?: Record<string, string>, access?: string): Promise<T> {
-  const response = await fetch(new URL(path, base), {
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Body = Record<string, string | null> | Blob
+
+export async function sendRequest(path: string, method: Method, body?: Body, access?: string) {
+  const url = new URL(path, base)
+  if (url.origin !== base.origin) throw new Error('Invalid API URL.')
+  const binary = body instanceof Blob
+  const response = await fetch(url, {
+    redirect: 'error',
     method,
     credentials: 'include',
     cache: 'no-store',
     headers: {
-      ...(body && { 'Content-Type': 'application/json' }),
+      ...(body && { 'Content-Type': binary ? body.type : 'application/json' }),
       ...(access && { Authorization: `Bearer ${access}` }),
     },
-    body: body && JSON.stringify(body),
+    body: binary ? body : body && JSON.stringify(body),
   })
-  if (response.status === 204) return undefined as T
-  const data = await response.json().catch(() => null)
   if (!response.ok) {
+    const data = await response.json().catch(() => null)
     const fallback: Record<number, string> = {
       400: 'This link is invalid or has expired.', 401: 'Please sign in again.',
       403: 'Access denied.', 409: 'Email already registered.', 422: 'Please check the information you entered.',
@@ -32,6 +38,13 @@ export async function request<T>(path: string, method: 'GET' | 'POST', body?: Re
     }
     throw new ApiError(response.status, typeof data?.detail === 'string' ? data.detail : fallback[response.status] || 'Request failed. Please try again.')
   }
+  return response
+}
+
+export async function request<T>(path: string, method: Method, body?: Body, access?: string): Promise<T> {
+  const response = await sendRequest(path, method, body, access)
+  if (response.status === 204) return undefined as T
+  const data = await response.json()
   if (!data) throw new Error('The server returned an unexpected response.')
   return data as T
 }

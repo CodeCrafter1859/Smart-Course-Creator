@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     )
 
     db_host: str
+    profile_media_root: Path = Path(__file__).resolve().parents[2] / "media" / "profile"
     db_user: str
     db_password: SecretStr
     db_port: int = Field(default=5432, ge=1, le=65535)

@@ -1,12 +1,13 @@
+import asyncio
 import hashlib
 import logging
 import secrets
 import time
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import uuid4
 
-import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import (
@@ -25,13 +26,18 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from limits import RateLimitItemPerDay, RateLimitItemPerMinute
 from limits.storage import MemoryStorage
 from limits.strategies import MovingWindowRateLimiter
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
 from sqlalchemy import create_engine, delete, insert, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from app.auth.mailer import AuthMailer
 from app.auth.schema import metadata, sessions, tokens, users
+from app.auth.sessions import IssuedSession, SessionManager, SessionRejected
 from app.core.config import Settings
+from app.profiles.routes import profile_router
+from app.profiles.schema import profiles
+from app.profiles.service import ProfileService
 
 passwords = PasswordHasher()
 dummy_hash = passwords.hash(secrets.token_urlsafe())
@@ -51,6 +57,12 @@ class SignIn(Email):
 
 class SignUp(Email):
     password: Password
+    full_name: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+        ]
+        | None
+    ) = None
 
 
 class Confirmation(BaseModel):
@@ -66,9 +78,14 @@ class Change(BaseModel):
     new_password: Password
 
 
+class DeleteAccount(BaseModel, extra="forbid"):
+    current_password: Token
+
+
 class Profile(BaseModel):
     id: str
     email: EmailStr
+    full_name: str | None
     email_verified: bool
     theme: str
 
@@ -99,11 +116,15 @@ def matches(encoded, password):
 
 
 def profile(user):
-    return {key: user[key] for key in ("id", "email", "email_verified", "theme")}
+    return {
+        key: user[key]
+        for key in ("id", "email", "full_name", "email_verified", "theme")
+    }
 
 
 def create_app(settings=None, mailer=None, *, engine=None):
     config = settings or Settings()
+    session_manager = SessionManager(config, lambda: now())
     mail = mailer or AuthMailer(config)
     if engine is None:
         engine = create_engine(config.postgres_url, hide_parameters=True)
@@ -113,6 +134,11 @@ def create_app(settings=None, mailer=None, *, engine=None):
             connection.execute(text("SELECT pg_advisory_xact_lock(729731504)"))
         metadata.create_all(connection)
         if connection.dialect.name == "postgresql":
+            connection.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(200)"
+                )
+            )
             legacy_type = connection.scalar(
                 text(
                     "SELECT atttypid = 'integer'::regtype FROM pg_attribute "
@@ -126,12 +152,34 @@ def create_app(settings=None, mailer=None, *, engine=None):
                         "USING to_timestamp(created_at)"
                     )
                 )
-    app = FastAPI()
+    service = ProfileService(engine, config.profile_media_root)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        config.profile_media_root.mkdir(parents=True, exist_ok=True)
+        (config.profile_media_root.parent / "documents").mkdir(exist_ok=True)
+
+        async def clean_periodically():
+            while True:
+                try:
+                    await run_in_threadpool(service.clean_media)
+                except OSError:
+                    logging.getLogger(__name__).exception("Profile cleanup unavailable")
+                await asyncio.sleep(60)
+
+        task = asyncio.create_task(clean_periodically())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    app = FastAPI(lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[config.frontend_origin],
         allow_credentials=True,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -142,7 +190,11 @@ def create_app(settings=None, mailer=None, *, engine=None):
     @app.middleware("http")
     async def protect_browser_requests(request: Request, call_next):
         origin = request.headers.get("origin")
-        if request.method == "POST" and origin and origin != config.frontend_origin:
+        if (
+            request.method in {"POST", "PATCH", "DELETE"}
+            and origin
+            and origin != config.frontend_origin
+        ):
             return JSONResponse({"detail": "Invalid origin"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -207,6 +259,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
         user = {
             "id": str(uuid4()),
             "email": body.email.lower(),
+            "full_name": body.full_name,
             "password_hash": passwords.hash(body.password),
             "email_verified": False,
             "is_active": True,
@@ -218,6 +271,11 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 db.execute(insert(users).values(**user))
             except IntegrityError:
                 raise HTTPException(409, "Email already registered") from None
+            db.execute(
+                insert(profiles).values(
+                    user_id=user["id"], updated_at=user["created_at"]
+                )
+            )
             send_link(db, user, "verify-email", background)
         return {"message": "Check your email to verify your account"}
 
@@ -251,38 +309,17 @@ def create_app(settings=None, mailer=None, *, engine=None):
             )
         return {"message": "Email verified"}
 
-    def issue(db, response, user, family, expiry):
-        raw = "r1." + secrets.token_urlsafe(48)
-        db.execute(
-            insert(sessions).values(
-                refresh_token_hash=digest(raw),
-                user_id=user["id"],
-                family=family,
-                expiry=expiry,
-                revoked=False,
-            )
-        )
+    def session_response(response: Response, issued: IssuedSession):
         response.set_cookie(
             "refresh_token",
-            raw,
-            max_age=expiry - now(),
+            issued.raw_refresh,
+            max_age=issued.refresh_expires_at - now(),
             httponly=True,
             secure=config.refresh_cookie_secure,
             samesite="strict",
             path=cookie_path,
         )
-        issued = now()
-        access = jwt.encode(
-            {
-                "sub": user["id"],
-                "iat": issued,
-                "exp": issued + config.access_token_ttl_minutes * 60,
-                "jti": family + "." + str(uuid4()),
-            },
-            config.jwt_secret,
-            algorithm="HS256",
-        )
-        return {"access_token": access, "user": profile(user)}
+        return {"access_token": issued.access_token, "user": profile(issued.user)}
 
     @app.post(prefix + "/login", response_model=SessionResponse)
     def login(body: SignIn, response: Response, request: Request):
@@ -307,50 +344,25 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 raise HTTPException(401, "Invalid credentials")
             if not user["email_verified"]:
                 raise HTTPException(403, "Verify your email first")
-            return issue(
-                db,
-                response,
-                user,
-                str(uuid4()),
-                now() + config.refresh_token_ttl_days * 86400,
-            )
-
-    def revoke(db, condition):
-        db.execute(update(sessions).where(condition).values(revoked=True))
-
-    def locked_session(db, raw):
-        condition = sessions.c.refresh_token_hash == digest(raw or "")
-        uid = db.scalar(select(sessions.c.user_id).where(condition))
-        user = (
-            db.execute(select(users).where(users.c.id == uid).with_for_update())
-            .mappings()
-            .first()
-        )
-        session = db.execute(select(sessions).where(condition)).mappings().first()
-        return user, session
+            issued = session_manager.start(db, user)
+        return session_response(response, issued)
 
     @app.post(prefix + "/refresh", response_model=SessionResponse)
     def refresh(response: Response, refresh_token: str | None = Cookie(None)):
         with engine.begin() as db:
-            user, session = locked_session(db, refresh_token)
-            if session:
-                revoke(db, sessions.c.family == session["family"])
-                if (
-                    not session["revoked"]
-                    and session["expiry"] > now()
-                    and user["is_active"]
-                ):
-                    return issue(
-                        db, response, user, session["family"], session["expiry"]
-                    )
+            issued = session_manager.rotate(db, refresh_token)
+        # Commit replay revocation before returning 401.
+        if issued is not None:
+            return session_response(response, issued)
         raise HTTPException(401, "Session expired")
 
     @app.post(prefix + "/logout", status_code=204)
     def logout(response: Response, refresh_token: str | None = Cookie(None)):
         with engine.begin() as db:
-            _, session = locked_session(db, refresh_token)
-            if session:
-                revoke(db, sessions.c.family == session["family"])
+            session_manager.logout(db, refresh_token)
+        clear_refresh_cookie(response)
+
+    def clear_refresh_cookie(response: Response):
         response.delete_cookie(
             "refresh_token",
             path=cookie_path,
@@ -359,40 +371,58 @@ def create_app(settings=None, mailer=None, *, engine=None):
             samesite="strict",
         )
 
-    def identity(
-        credentials: Annotated[
-            HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
-        ],
-    ):
+    Bearer = Annotated[
+        HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
+    ]
+
+    def authenticate(db, credentials, *, lock_account=False):
         try:
-            claims = jwt.decode(
+            return session_manager.authenticate(
+                db,
                 credentials.credentials if credentials else "",
-                config.jwt_secret,
-                algorithms=["HS256"],
-                options={"require": ["exp", "iat", "sub", "jti"]},
+                lock_account=lock_account,
             )
-        except jwt.InvalidTokenError:
-            raise HTTPException(401, "Invalid access token") from None
-        family = claims["jti"].split(".")[0]
-        with engine.connect() as db:
-            user = (
-                db.execute(
-                    select(users)
-                    .join(sessions)
-                    .where(
-                        users.c.id == claims["sub"],
-                        users.c.is_active,
-                        sessions.c.family == family,
-                        ~sessions.c.revoked,
-                        sessions.c.expiry > now(),
-                    )
+        except SessionRejected as exc:
+            raise HTTPException(401, str(exc)) from None
+
+    def identity(credentials: Bearer):
+        try:
+            with engine.connect() as db:
+                return authenticate(db, credentials)
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception("Unable to read session")
+            raise HTTPException(503, "Session storage unavailable") from None
+
+    @app.delete(prefix + "/delete-account", status_code=204)
+    def delete_account(
+        body: DeleteAccount,
+        request: Request,
+        response: Response,
+        credentials: Bearer,
+        refresh_token: str | None = Cookie(None),
+    ):
+        """Permanently delete the authenticated account and end all its sessions."""
+        try:
+            with engine.begin() as db:
+                user, _ = authenticate(db, credentials, lock_account=True)
+                uid = user["id"]
+                limit_request(request, user["email"])
+                if not matches(user["password_hash"], body.current_password):
+                    raise HTTPException(403, "Incorrect current password")
+                clear_cookie = session_manager.owns_refresh_cookie(
+                    db, uid, refresh_token
                 )
-                .mappings()
-                .first()
-            )
-        if not user:
-            raise HTTPException(401, "Session expired")
-        return user, family
+                for table in (sessions, tokens):
+                    db.execute(delete(table).where(table.c.user_id == uid))
+                service.delete_profile(db, uid)
+                db.execute(delete(users).where(users.c.id == uid))
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception("Account deletion unavailable")
+            raise HTTPException(503, "Account storage unavailable") from None
+
+        if clear_cookie:
+            clear_refresh_cookie(response)
+        service.clean_deleted_account_picture(uid)
 
     @app.get(prefix + "/me", response_model=Profile)
     def me(account: Annotated[tuple, Depends(identity)]):
@@ -436,7 +466,7 @@ def create_app(settings=None, mailer=None, *, engine=None):
         with engine.begin() as db:
             uid = consume(db, body.token, "reset-password")
             replace_password(db, uid, body.new_password)
-            revoke(db, sessions.c.user_id == uid)
+            session_manager.revoke_for_user(db, uid)
         return {"message": "Password updated"}
 
     @app.post(prefix + "/password/change", response_model=Message)
@@ -448,12 +478,13 @@ def create_app(settings=None, mailer=None, *, engine=None):
                 .where(users.c.id == user["id"])
                 .with_for_update()
             )
+            if encoded is None:
+                raise HTTPException(401, "Session expired")
             if not matches(encoded, body.current_password):
                 raise HTTPException(403, "Incorrect current password")
             replace_password(db, user["id"], body.new_password)
-            revoke(
-                db, (sessions.c.user_id == user["id"]) & (sessions.c.family != family)
-            )
+            session_manager.revoke_for_user(db, user["id"], keep_family=family)
         return {"message": "Password updated"}
 
+    app.include_router(profile_router(service, identity, limiter))
     return app

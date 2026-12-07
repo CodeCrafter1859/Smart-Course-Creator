@@ -28,6 +28,7 @@ class RecordingMailer(AuthMailer):
 def make_client(tmp_path, *, token_ttl: int = 3600):
     mailer = RecordingMailer()
     settings = Settings(
+        profile_media_root=tmp_path / "media" / "profile",
         db_host="localhost",
         db_user="test",
         db_password="test",
@@ -302,3 +303,20 @@ def test_signup_stores_creation_timestamp(tmp_path):
     assert isinstance(created, datetime)
     # SQLite returns the UTC value without its timezone marker.
     assert before <= created.replace(tzinfo=UTC) <= datetime.now(UTC)
+
+
+def test_signup_returns_trimmed_full_name_on_login_and_profile(tmp_path):
+    client, mailer = make_client(tmp_path)
+    body = {"email": "learner@example.com", "password": "Correct-Horse-42!"}
+    response = client.post(
+        "/api/v1/auth/signup", json={**body, "full_name": "  Renée Das  "}
+    )
+    assert response.status_code == 202
+    assert verify(client, mailer).status_code == 200
+    session = login(client).json()
+    assert session["user"]["full_name"] == "Renée Das"
+    headers = {"Authorization": "Bearer " + session["access_token"]}
+    assert (
+        client.get("/api/v1/auth/me", headers=headers).json()["full_name"]
+        == "Renée Das"
+    )
