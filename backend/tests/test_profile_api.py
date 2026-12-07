@@ -25,10 +25,12 @@ def test_profile_lifecycle(tmp_path):
     assert profile["email"] == "learner@example.com"
     assert profile["created_at"] == profile["updated_at"]
     assert profile["bio"] is profile["profile_picture_url"] is None
+    assert "state" not in profile
     body = {"full_name": "  Ada  ", "bio": "Educator", "date_of_birth": "1990-02-20"}
     response = client.patch("/api/profile", json=body, headers=headers)
     assert response.status_code == 200
     assert response.json()["full_name"] == "Ada"
+    assert "state" not in response.json()
     assert client.get("/api/v1/auth/me", headers=headers).json()["full_name"] == "Ada"
     cleared = client.patch("/api/profile", json={"bio": None}, headers=headers).json()
     assert cleared["bio"] is None
@@ -75,6 +77,8 @@ def test_legacy_account_and_patch_validation(tmp_path):
     for body in (
         {"user_id": original["user_id"]},
         {"email": "other@example.com"},
+        {"state": "California"},
+        {"state": None},
         {"created_at": original["created_at"]},
         {"date_of_birth": tomorrow},
         {"date_of_birth": 1234},
@@ -87,6 +91,13 @@ def test_legacy_account_and_patch_validation(tmp_path):
             client.patch("/api/profile", headers=headers, json=body).status_code == 422
         )
     assert client.get("/api/profile", headers=headers).json() == original
+
+
+def test_profile_openapi_excludes_state(tmp_path):
+    client, _ = make_client(tmp_path)
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    for name in ("ProfilePatch", "ProfileDetails"):
+        assert "state" not in schemas[name]["properties"]
 
 
 def test_authentication_and_ownership(tmp_path, monkeypatch):

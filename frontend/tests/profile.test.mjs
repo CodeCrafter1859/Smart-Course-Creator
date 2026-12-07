@@ -13,7 +13,7 @@ test('profile edits and pictures follow the authenticated API contract', async t
   const picture = '/media/profile/user/profile.webp'
   const saved = {
     user_id: 'user', email: 'learner@example.com', full_name: 'Ada', bio: null, occupation: 'Teacher',
-    gender: null, country: null, state: null, date_of_birth: null, profile_picture_url: picture,
+    gender: null, country: null, date_of_birth: null, profile_picture_url: picture,
     created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
   }
   const file = new File(['replacement'], 'photo.png', { type: 'image/png' })

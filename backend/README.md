@@ -77,3 +77,14 @@ Run from the `backend` directory:
 ```
 
 The backend creates missing database tables on startup. When Uvicorn prints `Application startup complete`, the local server is ready on port `8000`. Press Ctrl+C to stop it.
+
+For existing databases, apply schema migrations from the `backend` directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+Migration `0002_remove_profile_state` removes `user_profiles.state` and its stored
+values. Profile API responses and request schemas no longer include `state`;
+PATCH requests containing it return 422. Downgrading restores a nullable column,
+but cannot recover the removed values.

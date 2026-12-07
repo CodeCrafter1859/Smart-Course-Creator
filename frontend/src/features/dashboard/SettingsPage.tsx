@@ -39,7 +39,7 @@ export function SettingsPage({ name, email, initials, avatar, details, theme, se
       <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-[#dedcf4] font-semibold text-[#48416d]">{avatar ? <img src={avatar} alt="" className="size-full object-cover" /> : initials}</span>
       <div className="min-w-0 flex-1">
         <h2 className="break-words font-semibold">{name}</h2><p className={caption + ' break-all'}>{email}</p>
-        <p className={caption}>{[details?.occupation, [details?.state, details?.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</p>
+        <p className={caption}>{[details?.occupation, details?.country].filter(Boolean).join(' · ')}</p>
       </div>
       <div className="flex w-full flex-wrap gap-2 md:w-auto"><button className={button} onClick={() => onProfile('view')}>View Profile</button><button className={button + ' border-transparent bg-[#5b5a8b] text-white'} onClick={() => onProfile('edit')}><Pencil size={13} />Edit Profile</button></div>
     </section>

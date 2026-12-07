@@ -2,7 +2,7 @@ import type { EditableProfile } from '../../common/api/profile'
 
 export const fields = {
   full_name: ['Full name', 200], bio: ['Bio', 2000], occupation: ['Occupation', 200],
-  date_of_birth: ['Date of birth', 10], gender: ['Gender', 100], country: ['Country', 100], state: ['State', 100],
+  date_of_birth: ['Date of birth', 10], gender: ['Gender', 100], country: ['Country', 100],
 } as const
 export type Field = keyof EditableProfile
 export type Draft = Record<Field, string>

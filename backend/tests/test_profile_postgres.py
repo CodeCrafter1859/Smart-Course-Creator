@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, delete, event, insert, select
+from sqlalchemy import create_engine, delete, event, insert, inspect, select
 
 from app.auth.schema import users
 from app.core.config import Settings
@@ -49,9 +49,22 @@ def test_postgres_profile_migration_and_media_lifecycle(tmp_path):
         config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
         with engine.begin() as db:
             config.attributes["connection"] = db
+            command.upgrade(config, "0001_user_profiles")
+            db.exec_driver_sql(
+                "UPDATE user_profiles SET state = 'California', country = 'USA'"
+            )
             command.upgrade(config, "head")
             command.upgrade(config, "head")
+            assert "state" not in {
+                column["name"] for column in inspect(db).get_columns("user_profiles")
+            }
+            assert db.scalar(select(profiles.c.country)) == "USA"
             assert db.scalar(select(profiles.c.updated_at)) == created
+            command.downgrade(config, "0001_user_profiles")
+            assert (
+                db.exec_driver_sql("SELECT state FROM user_profiles").scalar() is None
+            )
+            command.upgrade(config, "head")
         service = ProfileService(engine, tmp_path)
         with ThreadPoolExecutor(4) as pool:
             results = list(
