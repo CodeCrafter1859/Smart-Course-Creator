@@ -51,7 +51,7 @@ Edit `backend/.env` with these values:
 | `DB_PASSWORD` | The password you set in PostgreSQL |
 | `JWT_SECRET` | The generated secret. Keep the same value across restarts. |
 | `FRONTEND_ORIGIN` | `http://localhost:5173` for local development |
-| `FRONTEND_LAN_ORIGIN` | Remove the example entry unless you also use a local network browser origin. |
+| `FRONTEND_LAN_ORIGIN` | Optional. Set this to your frontend's local network origin when accessing it over Wi-Fi or LAN. Otherwise, omit this setting. |
 
 For email delivery, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` to your provider's STARTTLS settings. For Gmail, use `smtp.gmail.com`, port `587`, your Gmail address as the username and sender, and a Google App Password.
 
