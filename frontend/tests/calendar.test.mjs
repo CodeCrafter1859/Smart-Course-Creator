@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createServer } from 'vite'
+import { createServer } from './viteTestServer.mjs'
 
 test('calendar dates handle leap years and month boundaries without timezone shifts', async t => {
   const vite = await createServer({ server: { middlewareMode: true, ws: false, hmr: false }, appType: 'custom' })

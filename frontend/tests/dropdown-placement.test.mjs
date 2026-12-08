@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createServer } from 'vite'
+import { createServer } from './viteTestServer.mjs'
 
 test('dropdown fits narrow viewports and flips above when space below is limited', async t => {
   const vite = await createServer({ server: { middlewareMode: true, ws: false, hmr: false }, appType: 'custom' })

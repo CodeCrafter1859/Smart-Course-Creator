@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createServer } from 'vite'
+import { createServer } from './viteTestServer.mjs'
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const browserDir = await mkdtemp(join(tmpdir(), 'profile-dropdown-'))

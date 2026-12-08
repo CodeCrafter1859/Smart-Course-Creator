@@ -1,3 +1,4 @@
+import { toast } from '../../components/toastStore'
 import { SettingsPage } from './SettingsPage'
 import { LogoutModal } from '../../modal/LogoutModal'
 import { ProfileModal } from '../../modal/ProfileModal'
@@ -22,7 +23,6 @@ type Props = {
   onSettings: () => void
   onLogout: () => void
   busy: boolean
-  message: string
 }
 
 function displayName(profile: Profile) {
@@ -31,7 +31,7 @@ function displayName(profile: Profile) {
     .map(part => part.charAt(0).toLocaleUpperCase() + part.slice(1)).join(' ') || profile.email
 }
 
-export function DashboardPage({ settings, onDashboard, profile, profileOpen, onOpenProfile, onCloseProfile, onNameChange, onSignedOut, onSettings, onLogout, busy, message }: Props) {
+export function DashboardPage({ settings, onDashboard, profile, profileOpen, onOpenProfile, onCloseProfile, onNameChange, onSignedOut, onSettings, onLogout, busy }: Props) {
   const { dark, toggleTheme, theme, selectTheme } = useAuthTheme()
   const [avatar, setAvatar] = useState('')
   const [details, setDetails] = useState<ProfileDetails>()
@@ -60,7 +60,9 @@ export function DashboardPage({ settings, onDashboard, profile, profileOpen, onO
         const picture = await loadProfilePicture(details)
         if (active) updatePicture(picture)
       } catch (error) {
-        if (active && error instanceof ApiError && error.status === 401) sessionExpired(error.message)
+        if (!active) return
+        if (error instanceof ApiError && error.status === 401) sessionExpired(error.message)
+        else toast.error(error instanceof Error ? error.message : 'Could not load your profile.')
       }
     }
     void loadAvatar()
@@ -98,12 +100,11 @@ export function DashboardPage({ settings, onDashboard, profile, profileOpen, onO
             </div>
           </header>
           <main aria-label={settings ? 'Settings' : 'Dashboard'} className="min-h-0 flex-1 overflow-y-auto">
-            {settings ? <SettingsPage name={name} email={profile.email} initials={initials} avatar={avatar} details={details} theme={theme} selectTheme={selectTheme} onProfile={setModal} onSignedOut={onSignedOut} onLogout={confirmLogout} busy={busy} message={message} /> : <div className="mx-auto max-w-[1600px] space-y-4 px-3 py-5 sm:px-5 sm:py-6 lg:space-y-5 lg:px-7 lg:py-8">
+            {settings ? <SettingsPage name={name} email={profile.email} initials={initials} avatar={avatar} details={details} theme={theme} selectTheme={selectTheme} onProfile={setModal} onSignedOut={onSignedOut} onLogout={confirmLogout} busy={busy} /> : <div className="mx-auto max-w-[1600px] space-y-4 px-3 py-5 sm:px-5 sm:py-6 lg:space-y-5 lg:px-7 lg:py-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h1 className="min-w-0 break-words text-xl font-bold tracking-tight sm:text-2xl lg:text-3xl">Welcome back, {profile.full_name ?? words[0]}</h1>
                 <button disabled className="flex items-center gap-2 rounded-md bg-linear-to-r from-[#5b5a8b] to-violet-600 px-3 py-2 text-xs font-bold text-white"><Sparkles size={14} />Create New Course</button>
               </div>
-              {message && <p role="status" className="text-sm">{message}</p>}
               <DashboardOverview />
             </div>}
           </main>

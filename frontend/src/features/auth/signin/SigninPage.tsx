@@ -24,10 +24,9 @@ type SigninPageProps = {
   onSignup: () => void
   onForgot: () => void
   busy: boolean
-  message: string
 }
 
-export function SigninPage({ submit, onSignup, onForgot, onResend, busy, message }: SigninPageProps) {
+export function SigninPage({ submit, onSignup, onForgot, onResend, busy }: SigninPageProps) {
   const [visible, setVisible] = useState(false)
   const [savedEmail] = useState(rememberedEmail)
   const [submitting, setSubmitting] = useState(false)
@@ -73,7 +72,6 @@ export function SigninPage({ submit, onSignup, onForgot, onResend, busy, message
           Remember me for 30 days
         </label>
         {onResend && <button type="button" onClick={onResend} disabled={busy} className="mt-3 text-xs underline">Resend verification email</button>}
-        {message && <p role="status" className="mt-2 text-xs">{message}</p>}
         <button disabled={busy} type="submit" className="mt-3.5 h-[34px] w-full rounded-md bg-[#5b5a8b] text-xs font-bold text-white hover:bg-[#504f7c] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-70">{busy && submitting ? 'Signing in…' : 'Sign In'}</button>
         <p className="mt-[18px] text-center text-xs">Don't have an account? <button type="button" disabled={busy} onClick={onSignup} className="text-[#545383] hover:underline dark:text-violet-300">Create an account</button></p>
       </form>

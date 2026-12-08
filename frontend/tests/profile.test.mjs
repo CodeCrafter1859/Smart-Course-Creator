@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createServer } from 'vite'
+import { createServer } from './viteTestServer.mjs'
 
 test('profile edits and pictures follow the authenticated API contract', async t => {
   const vite = await createServer({

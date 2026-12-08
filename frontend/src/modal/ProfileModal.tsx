@@ -1,3 +1,4 @@
+import { toast } from '../components/toastStore'
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Camera, X } from 'lucide-react'
 import { AdvanceDropdown } from '../components/AdvanceDropdown'
@@ -39,14 +40,14 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
   const [saved, setSaved] = useState<ProfileDetails>()
   const [draft, setDraft] = useState<Draft>()
   const [operation, setOperation] = useState('Loading profile…')
-  const [notice, setNotice] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const busy = Boolean(operation)
 
   function report(reason: unknown) {
     if (reason instanceof ApiError && reason.status === 401) onExpired(reason.message)
-    else setError(reason instanceof Error ? reason.message : 'Request failed. Please try again.')
+    else toast.error(reason instanceof Error ? reason.message : 'Request failed. Please try again.')
   }
   const loadError = useEffectEvent(report)
   useEffect(() => {
@@ -59,6 +60,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
     async function load() {
       setOperation('Loading profile…')
       setError('')
+      setLoadFailed(false)
       try {
         const profile = await getProfile()
         if (!active) return
@@ -66,7 +68,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
         if (startEditing) setDraft(current => current ?? profileDraft(profile))
         const image = await loadProfilePicture(profile)
         if (active) onPictureChange(image)
-      } catch (reason) { if (active) loadError(reason) }
+      } catch (reason) { if (active) { setLoadFailed(true); loadError(reason) } }
       finally { if (active) setOperation('') }
     }
     void load()
@@ -78,7 +80,6 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
     locked.current = true
     setOperation(label)
     setError('')
-    setNotice('')
     try { await work() } catch (reason) { report(reason) }
     finally { locked.current = false; setOperation('') }
   }
@@ -87,14 +88,17 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
     event.preventDefault()
     if (!saved || !draft) return
     void run('Saving profile…', async () => {
-      const patch = profileChanges(saved, draft)
+      let patch
+      try { patch = profileChanges(saved, draft) }
+      catch (reason) { setError(reason instanceof Error ? reason.message : 'Check your profile details.'); return }
       if (Object.keys(patch).length) {
         const updated = await saveProfile(patch)
         setSaved(updated)
         onSaved(updated)
       }
       setDraft(undefined)
-      setNotice('Profile saved.')
+      if (Object.keys(patch).length) toast.success('Profile saved.')
+      else toast.info('No profile changes to save.')
     })
   }
 
@@ -104,7 +108,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
       const replacement = await replacePicture(file)
       setSaved(replacement.profile)
       onPictureChange(replacement.blob)
-      setNotice('Picture updated.')
+      toast.success('Picture updated.')
     })
   }
 
@@ -113,7 +117,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
       await removePicture()
       onPictureChange(null)
       setSaved(previous => previous && { ...previous, profile_picture_url: null })
-      setNotice('Picture removed.')
+      toast.success('Picture removed.')
       setSaved(await getProfile())
     })
   }
@@ -147,9 +151,9 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
         <button type="button" disabled={busy && operation !== 'Loading profile…'} onClick={onClose} aria-label="Close profile" className={iconButton}><X size={16} /></button>
       </header>
       <div className="[@media(min-width:560px)_and_(max-height:450px)]:contents [@media(min-width:560px)_and_(max-height:450px)]:space-y-0 space-y-2 p-3 min-[480px]:space-y-4 min-[480px]:p-[18px]">
-        <p role="status" className="sr-only">{operation || notice}</p>
+        <p role="status" className="sr-only">{operation}</p>
         {error && <p role="alert" className="col-span-full text-xs text-red-700 dark:text-red-300">{error}</p>}
-        {!busy && (!saved || (saved.profile_picture_url && !avatar && error)) && <button type="button" className={button} onClick={() => setAttempt(n => n + 1)}>Retry loading profile</button>}
+        {!busy && (!saved || (saved.profile_picture_url && !avatar && loadFailed)) && <button type="button" className={button} onClick={() => setAttempt(n => n + 1)}>Retry loading profile</button>}
         {saved && <>
           {draft && <div className="col-span-full [@media(min-width:560px)_and_(max-height:450px)]:col-span-1 [@media(min-width:560px)_and_(max-height:450px)]:order-last flex items-center gap-3 border-b border-[#efedf3] pb-2 dark:border-[#403b4b] [@media(max-height:450px)]:pb-1">
             {portrait}
@@ -210,11 +214,11 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
       </div>
       <footer className="mt-auto shrink-0 [@media(min-width:560px)_and_(max-height:450px)]:order-last [@media(min-width:560px)_and_(max-height:450px)]:col-start-2 [@media(min-width:560px)_and_(max-height:450px)]:border-0 [@media(min-width:560px)_and_(max-height:450px)]:p-0 flex justify-end gap-2 [@media(min-width:640px)_and_(min-height:600px)]:px-6 [@media(min-height:640px)]:py-3 bg-white dark:bg-[#24212d] border-t border-[#efedf3] px-3 py-1.5 sm:px-4 dark:border-[#403b4b]">
         {draft ? <>
-          <button type="button" className={button} disabled={busy} onClick={() => { setDraft(undefined); setError(''); setNotice('Edits cancelled.') }}>Cancel</button>
+          <button type="button" className={button} disabled={busy} onClick={() => { setDraft(undefined); setError(''); toast.info('Edits cancelled.') }}>Cancel</button>
           <button key="save" className={primary} disabled={busy} type="submit" form="profile-form">Save Changes</button>
         </> : <>
           <button type="button" className={button} disabled={busy && operation !== 'Loading profile…'} onClick={onClose}>Close</button>
-          <button key="edit" type="button" className={primary} disabled={busy || !saved} onClick={() => { if (saved) setDraft(profileDraft(saved)); setNotice('') }}>Edit Profile</button>
+          <button key="edit" type="button" className={primary} disabled={busy || !saved} onClick={() => { if (saved) setDraft(profileDraft(saved)) }}>Edit Profile</button>
         </>}
       </footer>
     </dialog>

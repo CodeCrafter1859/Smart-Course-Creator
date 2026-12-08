@@ -11,10 +11,9 @@ type SignupPageProps = {
   onSubmit: FormEventHandler<HTMLFormElement>
   onSignIn: () => void
   busy: boolean
-  message: string
 }
 
-export function SignupPage({ onSubmit, onSignIn, busy, message }: SignupPageProps) {
+export function SignupPage({ onSubmit, onSignIn, busy }: SignupPageProps) {
   const { dark, toggleTheme } = useAuthTheme()
   const [visible, setVisible] = useState(false)
   const [password, setPassword] = useState('')
@@ -84,7 +83,6 @@ export function SignupPage({ onSubmit, onSignIn, busy, message }: SignupPageProp
                 </span>
                 I agree to the Terms of Service and Privacy Policy.
               </label>
-              {message && <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">{message}</p>}
               <button disabled={busy} type="submit" className="mt-3.5 h-[34px] w-full rounded-md bg-[#5b5a8b] text-xs font-bold text-white hover:bg-[#504f7c] focus-visible:outline-2 focus-visible:outline-offset-2">Create Account</button>
               <p className="mt-[18px] text-center text-xs">Already have an account? <button type="button" disabled={busy} onClick={onSignIn} className="text-[#545383] hover:underline dark:text-violet-300">Sign in</button></p>
             </form>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createServer } from 'vite'
+import { createServer } from './viteTestServer.mjs'
 
 test('account deletion sends only the exact password and clears the session only after 204', async t => {
   const origin = 'https://api.example.test'

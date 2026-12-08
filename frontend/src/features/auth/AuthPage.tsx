@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { toast } from '../../components/toastStore'
 import { KeyRound, Mail } from 'lucide-react'
 import { changePassword, loadProfile, login, signOut, submitAuth, type Profile } from '../../common/api/auth'
 import { ApiError } from '../../common/api/client'
@@ -68,7 +69,6 @@ export default function AuthPage() {
   const [screen, setScreen] = useState<Screen>(initial)
   const [profile, setProfile] = useState<Profile>()
   const [restoring, setRestoring] = useState(needsSession)
-  const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [unverified, setUnverified] = useState(false)
   const pending = useRef(false)
@@ -77,7 +77,7 @@ export default function AuthPage() {
     if (next !== 'verify-email' && next !== 'reset-password') token = ''
     history.replaceState(null, '', routes[next])
     setScreen(next)
-    setMessage(notice)
+    if (notice) toast.success(notice)
     setUnverified(false)
   }
 
@@ -91,7 +91,8 @@ export default function AuthPage() {
     }).catch(error => {
       if (!active) return
       const guest = initial === 'login' && error instanceof ApiError && error.status === 401
-      navigate('login', guest ? '' : error instanceof Error ? error.message : 'Could not restore your session.')
+      navigate('login')
+      if (!guest) toast.warning(error instanceof Error ? error.message : 'Could not restore your session.')
     }).finally(() => { if (active) setRestoring(false) })
     return () => { active = false }
   }, [])
@@ -102,29 +103,30 @@ export default function AuthPage() {
     pending.current = true
     const body = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     setBusy(true)
-    setMessage('')
     setUnverified(false)
     try {
       if (screen === 'login') {
         setProfile(await login(body))
         navigate('dashboard')
+        toast.success('Signed in successfully.')
       } else if (screen === 'change') {
         const result = await changePassword(body)
         navigate('dashboard', result.message)
       } else {
         if (screen === 'verify-email' || screen === 'reset-password') body.token = token
         const result = await submitAuth(screen, body)
-        if (screen === 'signup' || screen === 'resend') navigate('check')
-        else if (screen === 'forgot') navigate('recovery')
+        if (screen === 'signup' || screen === 'resend') { navigate('check'); toast.success(result.message) }
+        else if (screen === 'forgot') { navigate('recovery'); toast.info(result.message) }
         else navigate('login', result.message)
       }
     } catch (error) {
       const notice = error instanceof Error ? error.message : 'Request failed. Please try again.'
       if (screen === 'change' && error instanceof ApiError && error.status === 401) {
         setProfile(undefined)
-        navigate('login', notice)
+        navigate('login')
+        toast.warning(notice)
       } else {
-        setMessage(notice)
+        toast.error(notice)
         setUnverified(screen === 'login' && error instanceof ApiError && error.status === 403)
       }
     } finally { pending.current = false; setBusy(false) }
@@ -132,7 +134,8 @@ export default function AuthPage() {
 
   function signedOut(notice = '') {
     setProfile(undefined)
-    navigate('login', notice)
+    navigate('login')
+    if (notice) toast.warning(notice)
   }
 
   async function logout() {
@@ -142,7 +145,8 @@ export default function AuthPage() {
     try {
       await signOut()
       signedOut()
-    } catch { setMessage('Sign out failed. Please try again.') }
+      toast.success('Signed out successfully.')
+    } catch { toast.error('Sign out failed. Please try again.') }
     finally { pending.current = false; setBusy(false) }
   }
 
@@ -150,10 +154,10 @@ export default function AuthPage() {
   if (screen === 'dashboard' || screen === 'profile' || screen === 'settings') return profile ? <DashboardPage key={profile.id} profile={profile}
     settings={screen === 'settings'} onDashboard={() => navigate('dashboard')} profileOpen={screen === 'profile'} onOpenProfile={() => navigate('profile')} onCloseProfile={() => navigate('dashboard')}
     onNameChange={full_name => setProfile(previous => previous && { ...previous, full_name })}
-    onSignedOut={signedOut} onSettings={() => navigate('settings')} onLogout={logout} busy={busy} message={message} /> : null
+    onSignedOut={signedOut} onSettings={() => navigate('settings')} onLogout={logout} busy={busy} /> : null
   if (screen === 'login') return <SigninPage submit={submit} onSignup={() => navigate('signup')} onForgot={() => navigate('forgot')}
-    onResend={unverified ? () => navigate('resend') : undefined} busy={busy} message={message} />
-  if (screen === 'signup') return <SignupPage onSubmit={submit} onSignIn={() => navigate('login')} busy={busy} message={message} />
+    onResend={unverified ? () => navigate('resend') : undefined} busy={busy} />
+  if (screen === 'signup') return <SignupPage onSubmit={submit} onSignIn={() => navigate('login')} busy={busy} />
 
   const linkMissing = (screen === 'verify-email' || screen === 'reset-password') && !token
   return (
@@ -171,7 +175,6 @@ export default function AuthPage() {
             <button className={primary} disabled={busy || linkMissing}>{busy ? 'Please waitÃ¢â‚¬Â¦' : actions[screen as keyof typeof actions]}</button>
           </form>
         )}
-        {message && <p role="status" className="mt-3 text-xs leading-relaxed">{message}</p>}
         <nav aria-label="Account actions" className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-3">
           {(screen === 'check' || screen === 'verify-email') && <button className={secondary} disabled={busy} onClick={() => navigate('resend')}>Resend verification email</button>}
           {(screen === 'reset-password' || screen === 'recovery') && <button className={secondary} disabled={busy} onClick={() => navigate('forgot')}>Request another reset link</button>}
