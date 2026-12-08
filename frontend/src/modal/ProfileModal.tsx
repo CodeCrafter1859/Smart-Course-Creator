@@ -97,7 +97,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
         onSaved(updated)
       }
       setDraft(undefined)
-      if (Object.keys(patch).length) toast.success('Profile saved.')
+      if (Object.keys(patch).length) toast.success('Profile Updated.')
       else toast.info('No profile changes to save.')
     })
   }
@@ -125,7 +125,7 @@ export function ProfileModal({ startEditing = false, name, initials, avatar, onP
   const details = saved && [
     ['Full Name', saved.full_name], ['Email Address', saved.email],
     ['Occupation', saved.occupation], ['Date of Birth', saved.date_of_birth && dateFormat.format(new Date(saved.date_of_birth + 'T00:00:00'))],
-    ['Gender', saved.gender], ['Country', saved.country],
+    ['Gender', gender.find(option => option.name === saved.gender)?.label ?? saved.gender], ['Country', saved.country],
     ['Account Creation Date', dateFormat.format(new Date(saved.created_at))],
     ['Last Updated Date', dateFormat.format(new Date(saved.updated_at))],
   ]
